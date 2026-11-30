@@ -10,23 +10,23 @@
   "dependencies": {
     "@clack/prompts": "1.9.0",
     "citty": "0.2.2",
-    "oxfmt": "0.79.0",
+    "oxfmt": "0.80.0",
     "ts-morph": "28.0.0"
   },
   "devDependencies": {
-    "@cursor/sdk": "1.4.2",
+    "@cursor/sdk": "1.5.2",
     "@inversifyjs/foundation-oxfmt-config": "workspace:*",
     "@inversifyjs/foundation-oxlint-config": "workspace:*",
-    "@openai/codex-sdk": "0.171.0",
+    "@openai/codex-sdk": "0.172.0",
     "@opencode-ai/sdk": "1.19.6",
-    "@types/node": "26.6.6",
-    "@vitest/coverage-v8": "5.1.1",
-    "oxlint": "1.94.0",
-    "oxlint-tsgolint": "7.0.2007",
+    "@types/node": "26.6.11",
+    "@vitest/coverage-v8": "5.1.2",
+    "oxlint": "1.95.0",
+    "oxlint-tsgolint": "7.0.2009",
     "promptfoo": "0.126.0",
     "rimraf": "6.1.4",
     "typescript": "6.0.3",
-    "vitest": "5.1.1"
+    "vitest": "5.1.2"
   },
   "devEngines": {
     "node": "^26.0.0",
