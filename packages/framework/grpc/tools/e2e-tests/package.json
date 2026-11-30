@@ -16,13 +16,13 @@
   "devDependencies": {
     "@inversifyjs/foundation-oxfmt-config": "workspace:*",
     "@inversifyjs/foundation-oxlint-config": "workspace:*",
-    "@types/node": "26.6.6",
+    "@types/node": "26.6.11",
     "grpc-tools": "1.13.1",
-    "oxfmt": "0.79.0",
-    "oxlint": "1.94.0",
-    "oxlint-tsgolint": "7.0.2007",
+    "oxfmt": "0.80.0",
+    "oxlint": "1.95.0",
+    "oxlint-tsgolint": "7.0.2009",
     "rimraf": "6.1.4",
-    "ts-proto": "2.23.3",
+    "ts-proto": "2.23.9",
     "typescript": "7.0.2"
   },
   "homepage": "https://inversify.io",

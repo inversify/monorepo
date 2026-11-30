@@ -9,7 +9,7 @@
     "statuses": "^2.0.2"
   },
   "devDependencies": {
-    "@hono/node-server": "2.1.9",
+    "@hono/node-server": "2.1.11",
     "@inversifyjs/foundation-oxfmt-config": "workspace:*",
     "@inversifyjs/foundation-oxlint-config": "workspace:*",
     "@inversifyjs/http-express": "workspace:*",
@@ -21,19 +21,19 @@
     "@stryker-mutator/vitest-runner": "10.1.1",
     "@types/better-sqlite3": "^9.6.0",
     "@types/express": "5.0.6",
-    "@types/node": "26.6.6",
+    "@types/node": "26.6.11",
     "@types/statuses": "2.0.6",
-    "@vitest/coverage-v8": "5.1.1",
+    "@vitest/coverage-v8": "5.1.2",
     "better-sqlite3": "^13.2.0",
     "fastify": "5.12.8",
-    "hono": "4.13.22",
-    "oxfmt": "0.79.0",
-    "oxlint": "1.94.0",
-    "oxlint-tsgolint": "7.0.2007",
+    "hono": "4.13.23",
+    "oxfmt": "0.80.0",
+    "oxlint": "1.95.0",
+    "oxlint-tsgolint": "7.0.2009",
     "rimraf": "6.1.4",
     "typescript": "7.0.2",
     "uWebSockets.js": "github:uNetworking/uWebSockets.js#v20.70.0",
-    "vitest": "5.1.1"
+    "vitest": "5.1.2"
   },
   "devEngines": {
     "node": "^26.0.0",
@@ -56,7 +56,7 @@
   },
   "name": "@inversifyjs/http-better-auth",
   "peerDependencies": {
-    "better-auth": "^1.7.26",
+    "better-auth": "^1.7.28",
     "inversify": "^8.3.0"
   },
   "publishConfig": {

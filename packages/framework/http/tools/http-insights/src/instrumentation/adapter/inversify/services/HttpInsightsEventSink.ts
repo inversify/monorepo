@@ -631,10 +631,7 @@ export class HttpInsightsEventSink implements EventSink<HttpInstrumentationEvent
         this.#container.inspectCurrentPlan(serviceIdentifier),
         randomUUID,
       );
-    } catch (error: unknown) {
-      // An unbound instance such as `new Pipe()` has no plan.
-      void error;
-
+    } catch (_error: unknown) {
       return null;
     }
   }
