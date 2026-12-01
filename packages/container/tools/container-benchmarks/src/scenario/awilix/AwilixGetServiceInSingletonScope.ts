@@ -11,7 +11,7 @@ class Katana {
 class Samurai {
   readonly #katana: Katana;
 
-  constructor({ katana }: { katana: Katana }) {
+  constructor(katana: Katana) {
     this.#katana = katana;
   }
 
@@ -22,6 +22,8 @@ class Samurai {
 
 export class AwilixGetServiceInSingletonScope extends AwilixBaseScenario {
   public override async setUp(): Promise<void> {
+    await super.setUp();
+
     this._container.register({
       katana: asClass(Katana).singleton(),
       samurai: asClass(Samurai).singleton(),
@@ -30,9 +32,5 @@ export class AwilixGetServiceInSingletonScope extends AwilixBaseScenario {
 
   public async execute(): Promise<void> {
     this._container.resolve<Samurai>('samurai');
-  }
-
-  public override async tearDown(): Promise<void> {
-    await this._container.dispose();
   }
 }

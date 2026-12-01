@@ -6,21 +6,20 @@ import { Platform } from '../models/Platform.js';
 export abstract class AwilixBaseScenario implements Scenario<string> {
   public readonly name: Platform;
 
-  protected readonly _container: AwilixContainer;
+  protected _container!: AwilixContainer;
 
   constructor() {
-    this._container = createContainer({
-      injectionMode: InjectionMode.CLASSIC,
-    });
     this.name = Platform.awilix;
   }
 
   public async setUp(): Promise<void> {
-    return undefined;
+    this._container = createContainer({
+      injectionMode: InjectionMode.CLASSIC,
+    });
   }
 
   public async tearDown(): Promise<void> {
-    return undefined;
+    await this._container.dispose();
   }
 
   public abstract execute(): Promise<void>;

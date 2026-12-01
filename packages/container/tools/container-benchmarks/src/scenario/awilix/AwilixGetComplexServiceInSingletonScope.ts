@@ -12,7 +12,7 @@ class Node10 {
   private readonly node1: FinalNode;
   private readonly node2: FinalNode;
 
-  constructor({ finalNode }: { finalNode: FinalNode }) {
+  constructor(finalNode: FinalNode) {
     this.node1 = finalNode;
     this.node2 = finalNode;
   }
@@ -26,7 +26,7 @@ class Node9 {
   private readonly node1: Node10;
   private readonly node2: Node10;
 
-  constructor({ node10 }: { node10: Node10 }) {
+  constructor(node10: Node10) {
     this.node1 = node10;
     this.node2 = node10;
   }
@@ -40,7 +40,7 @@ class Node8 {
   private readonly node1: Node9;
   private readonly node2: Node9;
 
-  constructor({ node9 }: { node9: Node9 }) {
+  constructor(node9: Node9) {
     this.node1 = node9;
     this.node2 = node9;
   }
@@ -54,7 +54,7 @@ class Node7 {
   private readonly node1: Node8;
   private readonly node2: Node8;
 
-  constructor({ node8 }: { node8: Node8 }) {
+  constructor(node8: Node8) {
     this.node1 = node8;
     this.node2 = node8;
   }
@@ -68,7 +68,7 @@ class Node6 {
   private readonly node1: Node7;
   private readonly node2: Node7;
 
-  constructor({ node7 }: { node7: Node7 }) {
+  constructor(node7: Node7) {
     this.node1 = node7;
     this.node2 = node7;
   }
@@ -82,7 +82,7 @@ class Node5 {
   private readonly node1: Node6;
   private readonly node2: Node6;
 
-  constructor({ node6 }: { node6: Node6 }) {
+  constructor(node6: Node6) {
     this.node1 = node6;
     this.node2 = node6;
   }
@@ -96,7 +96,7 @@ class Node4 {
   private readonly node1: Node5;
   private readonly node2: Node5;
 
-  constructor({ node5 }: { node5: Node5 }) {
+  constructor(node5: Node5) {
     this.node1 = node5;
     this.node2 = node5;
   }
@@ -110,7 +110,7 @@ class Node3 {
   private readonly node1: Node4;
   private readonly node2: Node4;
 
-  constructor({ node4 }: { node4: Node4 }) {
+  constructor(node4: Node4) {
     this.node1 = node4;
     this.node2 = node4;
   }
@@ -124,7 +124,7 @@ class Node2 {
   private readonly node1: Node3;
   private readonly node2: Node3;
 
-  constructor({ node3 }: { node3: Node3 }) {
+  constructor(node3: Node3) {
     this.node1 = node3;
     this.node2 = node3;
   }
@@ -138,7 +138,7 @@ class Node1 {
   private readonly node1: Node2;
   private readonly node2: Node2;
 
-  constructor({ node2 }: { node2: Node2 }) {
+  constructor(node2: Node2) {
     this.node1 = node2;
     this.node2 = node2;
   }
@@ -150,6 +150,8 @@ class Node1 {
 
 export class AwilixGetComplexServiceInSingletonScope extends AwilixBaseScenario {
   public override async setUp(): Promise<void> {
+    await super.setUp();
+
     this._container.register({
       finalNode: asClass(FinalNode).singleton(),
       node1: asClass(Node1).singleton(),
@@ -167,9 +169,5 @@ export class AwilixGetComplexServiceInSingletonScope extends AwilixBaseScenario 
 
   public async execute(): Promise<void> {
     this._container.resolve<Node1>('node1');
-  }
-
-  public override async tearDown(): Promise<void> {
-    await this._container.dispose();
   }
 }
