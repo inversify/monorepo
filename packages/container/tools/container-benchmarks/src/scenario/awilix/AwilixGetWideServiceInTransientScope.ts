@@ -20,29 +20,18 @@ class WideService {
   private readonly param9: Parameter;
   private readonly param10: Parameter;
 
-  constructor({
-    param1,
-    param2,
-    param3,
-    param4,
-    param5,
-    param6,
-    param7,
-    param8,
-    param9,
-    param10,
-  }: {
-    param1: Parameter;
-    param2: Parameter;
-    param3: Parameter;
-    param4: Parameter;
-    param5: Parameter;
-    param6: Parameter;
-    param7: Parameter;
-    param8: Parameter;
-    param9: Parameter;
-    param10: Parameter;
-  }) {
+  constructor(
+    param1: Parameter,
+    param2: Parameter,
+    param3: Parameter,
+    param4: Parameter,
+    param5: Parameter,
+    param6: Parameter,
+    param7: Parameter,
+    param8: Parameter,
+    param9: Parameter,
+    param10: Parameter,
+  ) {
     this.param1 = param1;
     this.param2 = param2;
     this.param3 = param3;
@@ -73,6 +62,8 @@ class WideService {
 
 export class AwilixGetWideServiceInTransientScope extends AwilixBaseScenario {
   public override async setUp(): Promise<void> {
+    await super.setUp();
+
     this._container.register({
       param1: asClass(Parameter).transient(),
       param2: asClass(Parameter).transient(),
@@ -90,9 +81,5 @@ export class AwilixGetWideServiceInTransientScope extends AwilixBaseScenario {
 
   public async execute(): Promise<void> {
     this._container.resolve<WideService>('wideService');
-  }
-
-  public override async tearDown(): Promise<void> {
-    await this._container.dispose();
   }
 }
