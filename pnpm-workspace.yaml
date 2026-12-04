@@ -19,6 +19,7 @@ packages:
   - packages/open-api/libraries/*
 enablePrePostScripts: true
 strictPeerDependencies: false
+provenance: true
 allowBuilds:
   '@apollo/protobufjs': true
   '@nestjs/core': true
