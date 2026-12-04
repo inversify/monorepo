@@ -1,4 +1,4 @@
-import { getBaseConfiguration } from './cucumber.config.base.mjs';
+import { getBaseConfiguration } from './cucumber.config.base.js';
 
 /**
  * @param {boolean} parallel
@@ -8,14 +8,7 @@ function getConfiguration(parallel) {
   /** @type {!import("@cucumber/cucumber/lib/configuration").IConfiguration} */
   const config = {
     ...getBaseConfiguration(parallel),
-    require: [
-      // Must run before decorated support code (Cucumber 13.1+ no longer loads it).
-      'src/app/setup/reflectMetadata.ts',
-      'src/*/parameters/*.ts',
-      'src/*/step-definitions/*.ts',
-      'src/app/hooks/*.ts',
-    ],
-    requireModule: ['ts-node/register'],
+    import: ['lib/esm/index.js'],
   };
 
   return config;
@@ -27,6 +20,6 @@ const serial = getConfiguration(false);
 /** @type {import("@cucumber/cucumber/lib/configuration").IConfiguration} */
 const parallel = getConfiguration(true);
 
-export default serial;
+export default parallel;
 
-export { serial, parallel };
+export { parallel, serial };

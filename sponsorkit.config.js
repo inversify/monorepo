@@ -39,11 +39,11 @@ export default defineConfig({
     },
     {
       title: "Backers",
-      monthlyDollars: 1,
       preset: tierPresets.small,
     },
     {
       title: "Past Sponsors",
+      monthlyDollars: -1,
       preset: tierPresets.xs,
     },
   ],

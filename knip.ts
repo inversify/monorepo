@@ -43,18 +43,13 @@ export default {
     },
     "packages/container/tools/e2e-tests": {
       entry: [
-        "config/*.mjs",
+        "config/*.js",
         "src/*/parameters/*.ts",
         "src/*/step-definitions/*.ts",
         "src/app/hooks/*.ts",
         "src/app/setup/*.ts",
       ],
-      ignoreDependencies: [
-        ...defaultWorkspaceProjectConfig.ignoreDependencies,
-        "ts-node",
-        "ts-loader",
-        "tslib",
-      ],
+      ignoreDependencies: defaultWorkspaceProjectConfig.ignoreDependencies,
       project: [...defaultWorkspaceProjectConfig.project, "!config/*"],
     },
     "packages/docs/services/*": defaultWorkspaceProjectConfig,
