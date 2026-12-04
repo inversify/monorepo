@@ -61,5 +61,6 @@
     "test:e2e:cjs": "turbo run test:e2e:cjs",
     "test:e2e:esm": "turbo run test:e2e:esm",
     "unused": "knip"
-  }
+  },
+  "type": "module"
 }
