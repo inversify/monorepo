@@ -36,7 +36,8 @@
   },
   "name": "@inversifyjs/open-api-types",
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "provenance": true
   },
   "repository": {
     "type": "git",

@@ -45,7 +45,8 @@
   },
   "name": "@inversifyjs/http-instrumentation-core",
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "provenance": true
   },
   "repository": {
     "type": "git",

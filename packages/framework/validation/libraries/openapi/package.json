@@ -70,7 +70,8 @@
     "ajv-formats": "^3.0.1"
   },
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "provenance": true
   },
   "repository": {
     "type": "git",

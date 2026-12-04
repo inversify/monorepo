@@ -43,7 +43,8 @@
     "eslint": "^10.15.0"
   },
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "provenance": true
   },
   "scripts": {
     "build": "tsc",

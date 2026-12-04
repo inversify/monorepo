@@ -28,7 +28,8 @@
   "license": "MIT",
   "name": "@inversifyjs/foundation-eslint-config",
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "provenance": true
   },
   "repository": {
     "type": "git",
