@@ -1,5 +1,11 @@
 # @inversifyjs/create-http
 
+## 0.9.1
+
+### Patch Changes
+
+Publish with a provenance attestation signed by the GitHub Actions trusted publisher.
+
 ## 0.9.0
 
 ### Minor Changes

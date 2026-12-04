@@ -1,5 +1,11 @@
 # @inversifyjs/json-schema-types
 
+## 2.0.2
+
+### Patch Changes
+
+Publish with a provenance attestation signed by the GitHub Actions trusted publisher.
+
 ## 2.0.1
 
 ### Patch Changes

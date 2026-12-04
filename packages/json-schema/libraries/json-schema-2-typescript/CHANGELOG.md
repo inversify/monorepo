@@ -1,5 +1,15 @@
 # @inversifyjs/json-schema-2-typescript
 
+## 0.3.2
+
+### Patch Changes
+
+Publish with a provenance attestation signed by the GitHub Actions trusted publisher.
+- Updated dependencies
+  - @inversifyjs/json-schema-2-type-metadata@0.4.2
+  - @inversifyjs/json-schema-type-metadata@0.3.2
+  - @inversifyjs/json-schema-types@2.0.2
+
 ## 0.3.1
 
 ### Patch Changes

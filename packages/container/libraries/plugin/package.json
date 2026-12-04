@@ -50,5 +50,5 @@
     "lint": "oxlint ./src",
     "prebuild": "pnpm run build:clean"
   },
-  "version": "0.3.2"
+  "version": "0.3.3"
 }

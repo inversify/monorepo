@@ -1,5 +1,11 @@
 # @inversifyjs/validation-common
 
+## 3.6.14
+
+### Patch Changes
+
+Publish with a provenance attestation signed by the GitHub Actions trusted publisher.
+
 ## 3.6.13
 
 No changes in this release.

@@ -1,5 +1,11 @@
 # @inversifyjs/common
 
+## 2.0.3
+
+### Patch Changes
+
+Publish with a provenance attestation signed by the GitHub Actions trusted publisher.
+
 ## 2.0.2
 
 ### Patch Changes

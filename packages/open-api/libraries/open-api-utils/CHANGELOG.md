@@ -1,5 +1,16 @@
 # @inversifyjs/open-api-utils
 
+## 0.3.3
+
+### Patch Changes
+
+Publish with a provenance attestation signed by the GitHub Actions trusted publisher.
+- Updated dependencies
+  - @inversifyjs/json-schema-pointer@2.0.2
+  - @inversifyjs/json-schema-types@2.0.2
+  - @inversifyjs/json-schema-utils@0.5.2
+  - @inversifyjs/uri@1.0.2
+
 ## 0.3.2
 
 ### Patch Changes

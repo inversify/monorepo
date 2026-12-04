@@ -1,5 +1,14 @@
 # @inversifyjs/http-sse
 
+## 2.0.31
+
+### Patch Changes
+
+Publish with a provenance attestation signed by the GitHub Actions trusted publisher.
+- Updated dependencies
+  - @inversifyjs/framework-core@2.2.4
+  - @inversifyjs/http-core@5.10.2
+
 ## 2.0.30
 
 ### Patch Changes

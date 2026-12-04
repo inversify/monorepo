@@ -1,5 +1,18 @@
 # @inversifyjs/http-insights
 
+## 0.6.2
+
+### Patch Changes
+
+Publish with a provenance attestation signed by the GitHub Actions trusted publisher.
+- Updated dependencies
+  - @inversifyjs/http-core@5.10.2
+  - @inversifyjs/http-insights-ui@0.5.1
+  - @inversifyjs/http-instrumentation-core@5.10.2
+  - @inversifyjs/http-validation@5.10.2
+  - @inversifyjs/standard-schema-validation@3.6.14
+  - inversify@8.3.1
+
 ## 0.6.1
 
 ### Patch Changes

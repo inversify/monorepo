@@ -1,5 +1,15 @@
 # inversify
 
+## 8.3.1
+
+### Patch Changes
+
+Publish with a provenance attestation signed by the GitHub Actions trusted publisher.
+- Updated dependencies
+  - @inversifyjs/common@2.0.3
+  - @inversifyjs/container@3.2.1
+  - @inversifyjs/core@15.1.1
+
 ## 8.3.0
 
 ### Minor Changes

@@ -1,5 +1,15 @@
 # @inversifyjs/http-hono
 
+## 5.10.2
+
+### Patch Changes
+
+Publish with a provenance attestation signed by the GitHub Actions trusted publisher.
+- Updated dependencies
+  - @inversifyjs/http-core@5.10.2
+  - @inversifyjs/http-instrumentation-core@5.10.2
+  - inversify@8.3.1
+
 ## 5.10.1
 
 ### Patch Changes

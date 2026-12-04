@@ -1,5 +1,21 @@
 # @inversifyjs/open-api-2-typescript
 
+## 0.3.2
+
+### Patch Changes
+
+Publish with a provenance attestation signed by the GitHub Actions trusted publisher.
+- Updated dependencies
+  - @inversifyjs/json-schema-2-type-metadata@0.4.2
+  - @inversifyjs/json-schema-2-typescript@0.3.2
+  - @inversifyjs/json-schema-pointer@2.0.2
+  - @inversifyjs/json-schema-type-metadata@0.3.2
+  - @inversifyjs/json-schema-types@2.0.2
+  - @inversifyjs/json-schema-utils@0.5.2
+  - @inversifyjs/open-api-types@2.0.2
+  - @inversifyjs/open-api-utils@0.3.3
+  - @inversifyjs/uri@1.0.2
+
 ## 0.3.1
 
 ### Patch Changes

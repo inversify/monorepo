@@ -1,5 +1,14 @@
 # @inversifyjs/standard-schema-validation
 
+## 3.6.14
+
+### Patch Changes
+
+Publish with a provenance attestation signed by the GitHub Actions trusted publisher.
+- Updated dependencies
+  - @inversifyjs/reflect-metadata-utils@1.5.2
+  - @inversifyjs/validation-common@3.6.14
+
 ## 3.6.13
 
 ### Patch Changes
