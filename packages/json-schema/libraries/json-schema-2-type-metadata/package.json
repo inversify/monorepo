@@ -43,7 +43,8 @@
   },
   "name": "@inversifyjs/json-schema-2-type-metadata",
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "provenance": true
   },
   "repository": {
     "type": "git",

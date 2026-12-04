@@ -12,7 +12,8 @@
   },
   "homepage": "https://github.com/inversify/monorepo#readme",
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "provenance": true
   },
   "repository": {
     "type": "git",

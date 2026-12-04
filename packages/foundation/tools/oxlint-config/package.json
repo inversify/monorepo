@@ -23,7 +23,8 @@
   "license": "MIT",
   "name": "@inversifyjs/foundation-oxlint-config",
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "provenance": true
   },
   "repository": {
     "type": "git",

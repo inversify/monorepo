@@ -36,7 +36,8 @@
   },
   "name": "@inversifyjs/json-schema-pointer",
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "provenance": true
   },
   "repository": {
     "type": "git",

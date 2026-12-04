@@ -36,7 +36,8 @@
   "type": "module",
   "name": "@inversifyjs/plugin",
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "provenance": true
   },
   "repository": {
     "type": "git",

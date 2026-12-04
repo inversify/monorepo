@@ -48,7 +48,8 @@
   "name": "@inversifyjs/binding-decorators",
   "type": "module",
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "provenance": true
   },
   "repository": {
     "type": "git",
