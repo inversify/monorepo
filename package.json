@@ -58,7 +58,6 @@
     "test:uncommitted": "turbo run test:uncommitted --filter [HEAD]",
     "test:unit": "turbo run test:unit",
     "test:e2e": "turbo run test:e2e",
-    "test:e2e:cjs": "turbo run test:e2e:cjs",
     "test:e2e:esm": "turbo run test:e2e:esm",
     "unused": "knip"
   },

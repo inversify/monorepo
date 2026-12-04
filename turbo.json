@@ -259,15 +259,25 @@
       "cache": false,
       "dependsOn": ["^build"]
     },
+    "@inversifyjs/container-e2e-tests#build": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "package.json",
+        "rspack.config.js",
+        "src/**/*.ts",
+        "tsconfig.json"
+      ],
+      "outputs": ["lib/**"]
+    },
+    "@inversifyjs/container-e2e-tests#test:e2e": {
+      "cache": false,
+      "dependsOn": ["build"]
+    },
     "@inversifyjs/grpc-e2e-tests#test:e2e": {
       "cache": false,
       "dependsOn": ["build"]
     },
     "@inversifyjs/http-e2e-tests#test:e2e": {
-      "cache": false,
-      "dependsOn": ["build"]
-    },
-    "test:e2e:cjs": {
       "cache": false,
       "dependsOn": ["build"]
     },
