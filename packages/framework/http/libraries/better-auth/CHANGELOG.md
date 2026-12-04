@@ -1,5 +1,14 @@
 # @inversifyjs/http-better-auth
 
+## 6.0.8
+
+### Patch Changes
+
+Publish with a provenance attestation signed by the GitHub Actions trusted publisher.
+- Updated dependencies
+  - @inversifyjs/http-core@5.10.2
+  - inversify@8.3.1
+
 ## 6.0.7
 
 ### Patch Changes

@@ -1,5 +1,19 @@
 # @inversifyjs/http-core
 
+## 5.10.2
+
+### Patch Changes
+
+Publish with a provenance attestation signed by the GitHub Actions trusted publisher.
+- Updated dependencies
+  - @inversifyjs/common@2.0.3
+  - @inversifyjs/framework-core@2.2.4
+  - @inversifyjs/http-instrumentation-core@5.10.2
+  - @inversifyjs/logger@2.0.2
+  - @inversifyjs/prototype-utils@0.2.3
+  - @inversifyjs/reflect-metadata-utils@1.5.2
+  - inversify@8.3.1
+
 ## 5.10.1
 
 ### Patch Changes

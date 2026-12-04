@@ -1,5 +1,15 @@
 # @inversifyjs/plugin-dispose
 
+## 0.4.10
+
+### Patch Changes
+
+Publish with a provenance attestation signed by the GitHub Actions trusted publisher.
+- Updated dependencies
+  - @inversifyjs/container@3.2.1
+  - @inversifyjs/plugin@0.3.3
+  - inversify@8.3.1
+
 ## 0.4.9
 
 ### Patch Changes

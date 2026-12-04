@@ -1,5 +1,18 @@
 # @inversifyjs/grpc-core
 
+## 1.0.4
+
+### Patch Changes
+
+Publish with a provenance attestation signed by the GitHub Actions trusted publisher.
+- Updated dependencies
+  - @inversifyjs/common@2.0.3
+  - @inversifyjs/framework-core@2.2.4
+  - @inversifyjs/logger@2.0.2
+  - @inversifyjs/prototype-utils@0.2.3
+  - @inversifyjs/reflect-metadata-utils@1.5.2
+  - inversify@8.3.1
+
 ## 1.0.3
 
 ### Patch Changes

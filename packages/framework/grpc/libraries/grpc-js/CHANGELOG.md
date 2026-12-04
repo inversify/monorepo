@@ -1,5 +1,14 @@
 # @inversifyjs/grpc-js
 
+## 1.0.4
+
+### Patch Changes
+
+Publish with a provenance attestation signed by the GitHub Actions trusted publisher.
+- Updated dependencies
+  - @inversifyjs/grpc-core@1.0.4
+  - inversify@8.3.1
+
 ## 1.0.3
 
 ### Patch Changes

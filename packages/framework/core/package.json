@@ -67,6 +67,6 @@
     "test:uncommitted": "pnpm run test --changed=HEAD",
     "test:unit": "pnpm run test --project Unit"
   },
-  "version": "2.2.3",
+  "version": "2.2.4",
   "type": "module"
 }

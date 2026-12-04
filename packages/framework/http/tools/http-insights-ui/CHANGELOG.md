@@ -1,5 +1,11 @@
 # @inversifyjs/http-insights-ui
 
+## 0.5.1
+
+### Patch Changes
+
+Publish with a provenance attestation signed by the GitHub Actions trusted publisher.
+
 ## 0.5.0
 
 ### Minor Changes

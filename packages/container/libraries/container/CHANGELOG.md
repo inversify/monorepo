@@ -1,5 +1,16 @@
 # @inversifyjs/container
 
+## 3.2.1
+
+### Patch Changes
+
+Publish with a provenance attestation signed by the GitHub Actions trusted publisher.
+- Updated dependencies
+  - @inversifyjs/common@2.0.3
+  - @inversifyjs/core@15.1.1
+  - @inversifyjs/plugin@0.3.3
+  - @inversifyjs/reflect-metadata-utils@1.5.2
+
 ## 3.2.0
 
 ### Minor Changes

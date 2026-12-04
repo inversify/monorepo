@@ -1,5 +1,14 @@
 # @inversifyjs/binding-decorators
 
+## 3.0.2
+
+### Patch Changes
+
+Publish with a provenance attestation signed by the GitHub Actions trusted publisher.
+- Updated dependencies
+  - @inversifyjs/reflect-metadata-utils@1.5.2
+  - inversify@8.3.1
+
 ## 3.0.1
 
 ### Patch Changes

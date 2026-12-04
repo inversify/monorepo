@@ -1,5 +1,13 @@
 # @inversifyjs/http-opentelemetry
 
+## 5.10.2
+
+### Patch Changes
+
+Publish with a provenance attestation signed by the GitHub Actions trusted publisher.
+- Updated dependencies
+  - @inversifyjs/http-instrumentation-core@5.10.2
+
 ## 5.10.1
 
 ### Patch Changes

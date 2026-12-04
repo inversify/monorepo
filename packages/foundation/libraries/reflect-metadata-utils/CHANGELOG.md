@@ -1,5 +1,11 @@
 # @inversifyjs/reflect-metadata-utils
 
+## 1.5.2
+
+### Patch Changes
+
+Publish with a provenance attestation signed by the GitHub Actions trusted publisher.
+
 ## 1.5.1
 
 ### Patch Changes

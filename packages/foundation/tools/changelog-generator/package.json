@@ -39,6 +39,6 @@
     "lint": "oxlint ./src",
     "prebuild": "pnpm run build:clean"
   },
-  "version": "0.2.2",
+  "version": "0.2.3",
   "type": "module"
 }

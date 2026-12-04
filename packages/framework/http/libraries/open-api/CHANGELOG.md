@@ -1,5 +1,17 @@
 # @inversifyjs/http-open-api
 
+## 5.10.2
+
+### Patch Changes
+
+Publish with a provenance attestation signed by the GitHub Actions trusted publisher.
+- Updated dependencies
+  - @inversifyjs/http-core@5.10.2
+  - @inversifyjs/json-schema-pointer@2.0.2
+  - @inversifyjs/logger@2.0.2
+  - @inversifyjs/reflect-metadata-utils@1.5.2
+  - inversify@8.3.1
+
 ## 5.10.1
 
 ### Patch Changes

@@ -1,5 +1,14 @@
 # @inversifyjs/http-instrumentation-core
 
+## 5.10.2
+
+### Patch Changes
+
+Publish with a provenance attestation signed by the GitHub Actions trusted publisher.
+- Updated dependencies
+  - @inversifyjs/common@2.0.3
+  - @inversifyjs/framework-core@2.2.4
+
 ## 5.10.1
 
 ### Patch Changes

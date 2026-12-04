@@ -1,5 +1,21 @@
 # @inversifyjs/open-api-validation
 
+## 3.6.14
+
+### Patch Changes
+
+Publish with a provenance attestation signed by the GitHub Actions trusted publisher.
+- Updated dependencies
+  - @inversifyjs/framework-core@2.2.4
+  - @inversifyjs/http-core@5.10.2
+  - @inversifyjs/http-open-api@5.10.2
+  - @inversifyjs/json-schema-pointer@2.0.2
+  - @inversifyjs/json-schema-utils@0.5.2
+  - @inversifyjs/open-api-utils@0.3.3
+  - @inversifyjs/reflect-metadata-utils@1.5.2
+  - @inversifyjs/uri@1.0.2
+  - @inversifyjs/validation-common@3.6.14
+
 ## 3.6.13
 
 ### Patch Changes

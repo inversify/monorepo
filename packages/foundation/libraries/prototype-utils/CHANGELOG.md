@@ -1,5 +1,13 @@
 # @inversifyjs/prototype-utils
 
+## 0.2.3
+
+### Patch Changes
+
+Publish with a provenance attestation signed by the GitHub Actions trusted publisher.
+- Updated dependencies
+  - @inversifyjs/common@2.0.3
+
 ## 0.2.2
 
 ### Patch Changes

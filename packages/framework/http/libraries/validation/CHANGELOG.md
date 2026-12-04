@@ -1,5 +1,15 @@
 # @inversifyjs/http-validation
 
+## 5.10.2
+
+### Patch Changes
+
+Publish with a provenance attestation signed by the GitHub Actions trusted publisher.
+- Updated dependencies
+  - @inversifyjs/framework-core@2.2.4
+  - @inversifyjs/http-core@5.10.2
+  - @inversifyjs/validation-common@3.6.14
+
 ## 5.10.1
 
 ### Patch Changes

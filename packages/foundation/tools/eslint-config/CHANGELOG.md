@@ -1,5 +1,11 @@
 # @inversifyjs/foundation-eslint-config
 
+## 0.3.2
+
+### Patch Changes
+
+Publish with a provenance attestation signed by the GitHub Actions trusted publisher.
+
 ## 0.3.1
 
 ### Patch Changes
