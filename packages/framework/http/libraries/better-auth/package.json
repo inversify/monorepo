@@ -57,7 +57,7 @@
   "name": "@inversifyjs/http-better-auth",
   "peerDependencies": {
     "better-auth": "^1.7.28",
-    "inversify": "^8.3.0"
+    "inversify": "^8.3.1"
   },
   "publishConfig": {
     "access": "public",

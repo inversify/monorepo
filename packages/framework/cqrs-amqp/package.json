@@ -52,7 +52,7 @@
   "name": "@inversifyjs/framework-cqrs-amqp",
   "peerDependencies": {
     "@inversifyjs/framework-cqrs": "workspace:^",
-    "inversify": "^8.3.0"
+    "inversify": "^8.3.1"
   },
   "publishConfig": {
     "access": "public",
