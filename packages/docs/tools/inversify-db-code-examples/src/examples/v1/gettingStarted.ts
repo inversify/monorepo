@@ -1,14 +1,14 @@
 // Begin-example
-import { PrismaContainerModule } from '@inversifyjs/prisma';
+import { injectPrismaClient, PrismaContainerModule } from '@inversifyjs/prisma';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { Container, inject, injectable } from 'inversify';
+import { Container, injectable } from 'inversify';
 
 import { PrismaClient, type User } from '../../generated/prisma/index.js';
 
 @injectable()
 export class UserService {
   constructor(
-    @inject(PrismaClient)
+    @injectPrismaClient
     private readonly prismaClient: PrismaClient,
   ) {}
 
