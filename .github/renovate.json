@@ -67,8 +67,28 @@
       "datasourceTemplate": "github-releases",
       "extractVersionTemplate": "^@yarnpkg/cli/(?<version>.*)$",
       "versioningTemplate": "semver"
+    },
+    {
+      "customType": "regex",
+      "description": "Bump the copyright year in every LICENSE file. A single year is replaced, and in a range only the end year is replaced.",
+      "managerFilePatterns": ["/(^|/)LICENSE$/"],
+      "matchStrings": [
+        "Copyright \\(c\\) (?:\\d{4}-)?(?<currentValue>\\d{4})"
+      ],
+      "depNameTemplate": "license-year",
+      "datasourceTemplate": "custom.license-year",
+      "versioningTemplate": "regex:^(?<major>\\d{4})$"
     }
   ],
+  "customDatasources": {
+    "license-year": {
+      "defaultRegistryUrlTemplate": "file://LICENSE",
+      "format": "plain",
+      "transformTemplates": [
+        "{ \"releases\": [{ \"version\": $now('[Y0001]') }] }"
+      ]
+    }
+  },
   "constraints": { "pnpm": "12.23.0" },
   "dependencyDashboard": false,
   "extends": [
@@ -116,7 +136,7 @@
       "description": "auto merge on patch or minor",
       "groupName": "auto merge on patch or minor",
       "matchUpdateTypes": ["patch", "minor"],
-      "matchPackageNames": ["!turbo", "!typescript"]
+      "matchPackageNames": ["!turbo", "!typescript", "!license-year"]
     },
     {
       "description": "Group GitHub Actions updates",
@@ -146,6 +166,15 @@
           "pnpm": {}
         }
       }
+    },
+    {
+      "automerge": true,
+      "description": "Automerge the annual LICENSE copyright year bump",
+      "matchPackageNames": ["license-year"],
+      "semanticCommitType": "docs",
+      "commitMessageAction": "update",
+      "commitMessageTopic": "license year",
+      "commitMessageExtra": "to {{newValue}}"
     }
   ],
   "rangeStrategy": "bump",
