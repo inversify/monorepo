@@ -126,7 +126,7 @@
     {
       "description": "Quarantine packages with current known issues",
       "enabled": false,
-      "matchPackageNames": ["/^@babel/", "uNetworking/uWebSockets.js"]
+      "matchPackageNames": ["/^@babel/"]
     },
     {
       "description": "Ignore inversify version-aliased dependencies (e.g. inversify6, inversify7)",
