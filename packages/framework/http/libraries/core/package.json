@@ -48,7 +48,7 @@
   },
   "name": "@inversifyjs/http-core",
   "peerDependencies": {
-    "inversify": "^8.3.0"
+    "inversify": "^8.3.1"
   },
   "publishConfig": {
     "access": "public",

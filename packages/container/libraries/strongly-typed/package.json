@@ -39,7 +39,7 @@
   "type": "module",
   "name": "@inversifyjs/strongly-typed",
   "peerDependencies": {
-    "inversify": "^8.3.0"
+    "inversify": "^8.3.1"
   },
   "publishConfig": {
     "access": "public",
