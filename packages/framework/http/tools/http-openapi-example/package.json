@@ -27,7 +27,7 @@
     "oxlint": "1.96.0",
     "oxlint-tsgolint": "7.0.2009",
     "rimraf": "6.1.4",
-    "typescript": "6.0.3"
+    "typescript": "7.0.2"
   },
   "devEngines": {
     "node": "^26.0.0",
