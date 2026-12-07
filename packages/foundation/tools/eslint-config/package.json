@@ -7,19 +7,19 @@
   "dependencies": {
     "@eslint/config-helpers": "~0.7.0",
     "@vitest/eslint-plugin": "^1.6.28",
-    "eslint-config-prettier": "^10.1.8",
+    "eslint-config-prettier": "^10.1.9",
     "eslint-plugin-prettier": "^5.5.7",
     "eslint-plugin-simple-import-sort": "^14.0.0",
     "typescript-eslint": "^8.74.0"
   },
   "devDependencies": {
     "@inversifyjs/foundation-oxfmt-config": "workspace:*",
-    "oxfmt": "0.80.0",
-    "prettier": "3.10.1"
+    "oxfmt": "0.81.0",
+    "prettier": "3.10.2"
   },
   "peerDependencies": {
     "@eslint/js": "^10.0.1",
-    "eslint": "^10.15.0"
+    "eslint": "^10.16.0"
   },
   "exports": {
     ".": "./index.js"

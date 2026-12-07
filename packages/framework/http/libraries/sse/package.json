@@ -26,12 +26,12 @@
     "fastify": "5.12.8",
     "hono": "4.13.23",
     "inversify": "8.3.1",
-    "oxfmt": "0.80.0",
-    "oxlint": "1.95.0",
+    "oxfmt": "0.81.0",
+    "oxlint": "1.96.0",
     "oxlint-tsgolint": "7.0.2009",
     "rimraf": "6.1.4",
     "typescript": "7.0.2",
-    "uWebSockets.js": "github:uNetworking/uWebSockets.js#v20.70.0",
+    "uWebSockets.js": "github:uNetworking/uWebSockets.js#v20.72.0",
     "vitest": "5.1.2"
   },
   "devEngines": {
