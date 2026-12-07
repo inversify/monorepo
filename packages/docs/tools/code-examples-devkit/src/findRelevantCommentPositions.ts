@@ -1,11 +1,11 @@
-import type ts from 'typescript';
+import type { SourceFile } from 'typescript/ast';
 
 import { RelevantCommentKind, type RelevantCommentPositions } from './types.js';
 import visitRelevantCommentPositions from './visitRelevantCommentPositions.js';
 
 export default function findRelevantCommentPositions(
   fileContent: string,
-  sourceFileNode: ts.SourceFile,
+  sourceFileNode: SourceFile,
 ): RelevantCommentPositions {
   const positions: RelevantCommentPositions = {
     kindToPositionsMap: {

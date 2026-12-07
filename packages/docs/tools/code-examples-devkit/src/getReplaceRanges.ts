@@ -1,4 +1,4 @@
-import type ts from 'typescript';
+import type { SourceFile } from 'typescript/ast';
 
 import {
   RelevantCommentKind,
@@ -11,7 +11,7 @@ const NODE_IMPORT_REXEP: RegExp = /^(.*)(import.*)(['"])([^'"]+)(['"])(.*)$/gms;
 const INVERSIFY_NODE_IMPORT_REPLACE: string = '$2$3inversify$5$6';
 
 export default function getReplaceRanges(
-  sourceFile: ts.SourceFile,
+  sourceFile: SourceFile,
   positions: RelevantCommentPositions,
 ): ReplaceRange[] {
   const [firstBeginOfExamplePosition]: RelevantCommentPosition[] =

@@ -1,53 +1,68 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import { type OpenApi3Dot2Object } from '@inversifyjs/open-api-types/v3Dot2';
-import ts from 'typescript';
+import { createFileSystem } from 'typescript/fs';
+import {
+  API,
+  flattenDiagnosticMessage,
+  ModuleKind,
+  ScriptTarget,
+  type Diagnostic,
+  type Program,
+  type RawCompilerOptions,
+  type Snapshot,
+} from 'typescript/sync';
 
 import { transformOpenApiToTypeScript } from './transformOpenApiToTypeScript.js';
 
+const generatedFileName: string = '/generated.ts';
+
+let api: API | undefined;
+
+function getTypeScriptApi(): API {
+  api ??= new API();
+
+  return api;
+}
+
 function getTypeScriptDiagnosticMessages(source: string): string[] {
-  const fileName: string = 'generated.ts';
-  const compilerOptions: ts.CompilerOptions = {
+  const compilerOptions: RawCompilerOptions = {
     exactOptionalPropertyTypes: true,
-    module: ts.ModuleKind.ESNext,
+    module: ModuleKind.ESNext,
     noEmit: true,
     noLib: true,
     strict: true,
-    target: ts.ScriptTarget.ESNext,
+    target: ScriptTarget.ESNext,
   };
-  const sourceFile: ts.SourceFile = ts.createSourceFile(
-    fileName,
-    source,
-    ts.ScriptTarget.ESNext,
-    true,
-    ts.ScriptKind.TS,
-  );
-  const compilerHost: ts.CompilerHost = {
-    directoryExists: () => true,
-    fileExists: (path: string) => path === fileName,
-    getCanonicalFileName: (path: string) => path,
-    getCurrentDirectory: () => '',
-    getDefaultLibFileName: () => '',
-    getDirectories: () => [],
-    getNewLine: () => '\n',
-    getSourceFile: (path: string) =>
-      path === fileName ? sourceFile : undefined,
-    readFile: (path: string) => (path === fileName ? source : undefined),
-    useCaseSensitiveFileNames: () => true,
-    writeFile: () => undefined,
-  };
-  const program: ts.Program = ts.createProgram(
-    [fileName],
-    compilerOptions,
-    compilerHost,
-  );
+  const snapshot: Snapshot = getTypeScriptApi().createSnapshot({
+    createPrograms: [
+      {
+        compilerOptions,
+        rootFiles: [generatedFileName],
+      },
+    ],
+    fileSystem: createFileSystem([[generatedFileName, source]]),
+  });
 
-  return [
-    ...program.getSyntacticDiagnostics(sourceFile),
-    ...program.getSemanticDiagnostics(sourceFile),
-  ].map((diagnostic: ts.Diagnostic) =>
-    ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'),
-  );
+  try {
+    const program: Program | undefined =
+      snapshot.operation.createdPrograms?.[0];
+
+    if (program === undefined) {
+      throw new Error(
+        'Expected a TypeScript program for the generated source.',
+      );
+    }
+
+    return [
+      ...program.getSyntacticDiagnostics(generatedFileName),
+      ...program.getSemanticDiagnostics(generatedFileName),
+    ].map((diagnostic: Diagnostic) =>
+      flattenDiagnosticMessage(diagnostic, '\n'),
+    );
+  } finally {
+    snapshot.dispose();
+  }
 }
 
 describe(transformOpenApiToTypeScript, () => {
