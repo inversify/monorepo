@@ -743,13 +743,12 @@ describe(Amqp1Dot0TransportProvider, () => {
     const cleanup: Cleanup = createCleanup();
     let peer: AmqpTestPeer;
     let producer: ProducerSetup;
-    let consumer: ConsumerSetup;
     let dispositions: AmqpTestPeerDisposition[];
 
     beforeAll(async () => {
       peer = await startPeer(cleanup);
       producer = await startProducer(cleanup, peer);
-      consumer = await startConsumer(cleanup, peer);
+      await startConsumer(cleanup, peer);
 
       await producer.commandBus.send(new FailingOrder('order-3'));
 
@@ -773,13 +772,12 @@ describe(Amqp1Dot0TransportProvider, () => {
     const cleanup: Cleanup = createCleanup();
     let peer: AmqpTestPeer;
     let producer: ProducerSetup;
-    let consumer: ConsumerSetup;
     let dispositions: AmqpTestPeerDisposition[];
 
     beforeAll(async () => {
       peer = await startPeer(cleanup);
       producer = await startProducer(cleanup, peer);
-      consumer = await startConsumer(cleanup, peer);
+      await startConsumer(cleanup, peer);
 
       await producer.commandBus.send(new UnclaimedOrder('order-4'));
 
