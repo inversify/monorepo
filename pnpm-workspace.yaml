@@ -53,10 +53,10 @@ overrides:
   # ABI-specific addon. 13 ships a Node-API prebuild and is what this repo uses.
   better-sqlite3: 13.2.0
   hono: 4.13.23
-  postcss: 8.5.33
+  postcss: 8.5.34
   react: 19.3.1
   react-dom: 19.3.1
-  undici-types: 8.13.1
+  undici-types: 8.14.0
 
 packageExtensions:
   "@docusaurus/theme-search-algolia@*":
