@@ -1,4 +1,4 @@
-import type ts from 'typescript';
+import type { CommentRange, Node } from 'typescript/ast';
 
 export enum RelevantCommentKind {
   begin,
@@ -12,8 +12,8 @@ export interface RelevantCommentPosition<
   TKind extends RelevantCommentKind = RelevantCommentKind,
 > {
   kind: TKind;
-  node: ts.Node;
-  range: ts.CommentRange;
+  node: Node;
+  range: CommentRange;
 }
 
 export interface RelevantCommentPositions {

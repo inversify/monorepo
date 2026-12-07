@@ -1,4 +1,4 @@
-import type ts from 'typescript';
+import type { SourceFile } from 'typescript/ast';
 
 import getReplaceRanges from './getReplaceRanges.js';
 import shift from './shift.js';
@@ -11,7 +11,7 @@ import {
 const SHIFT_LINES_SPACES_2_OFFSET: number = 2;
 
 export default function transformSourceFile(
-  sourceFile: ts.SourceFile,
+  sourceFile: SourceFile,
   positions: RelevantCommentPositions,
 ): string {
   const replaceRanges: ReplaceRange[] = getReplaceRanges(sourceFile, positions);

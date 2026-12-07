@@ -1,4 +1,8 @@
-import ts from 'typescript';
+import {
+  getLeadingCommentRanges,
+  type Node,
+  type SourceFile,
+} from 'typescript/ast';
 
 import {
   RelevantCommentKind,
@@ -24,12 +28,12 @@ const commentToRelevantCommentKindMap: {
 };
 
 export default function visitRelevantCommentPositions(
-  sourceFileNode: ts.SourceFile,
+  sourceFileNode: SourceFile,
   fileContent: string,
-  node: ts.Node,
+  node: Node,
   positions: RelevantCommentPositions,
 ): void {
-  for (const comment of ts.getLeadingCommentRanges(
+  for (const comment of getLeadingCommentRanges(
     fileContent,
     node.getFullStart(),
   ) ?? []) {
