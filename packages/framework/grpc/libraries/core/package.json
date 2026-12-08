@@ -8,8 +8,8 @@
     "@inversifyjs/common": "workspace:*",
     "@inversifyjs/framework-core": "workspace:*",
     "@inversifyjs/logger": "workspace:*",
-    "@inversifyjs/prototype-utils": "0.2.2",
-    "@inversifyjs/reflect-metadata-utils": "1.5.1"
+    "@inversifyjs/prototype-utils": "0.2.3",
+    "@inversifyjs/reflect-metadata-utils": "1.5.2"
   },
   "devDependencies": {
     "@inversifyjs/foundation-oxfmt-config": "workspace:*",

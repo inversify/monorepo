@@ -5,7 +5,7 @@
   },
   "description": "InversifyJs http Standard Schema validation package",
   "dependencies": {
-    "@inversifyjs/reflect-metadata-utils": "1.5.1",
+    "@inversifyjs/reflect-metadata-utils": "1.5.2",
     "@inversifyjs/validation-common": "workspace:*"
   },
   "devDependencies": {

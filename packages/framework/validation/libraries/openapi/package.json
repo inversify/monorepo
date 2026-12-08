@@ -11,7 +11,7 @@
     "@inversifyjs/json-schema-pointer": "workspace:*",
     "@inversifyjs/json-schema-utils": "workspace:*",
     "@inversifyjs/open-api-utils": "workspace:*",
-    "@inversifyjs/reflect-metadata-utils": "1.5.1",
+    "@inversifyjs/reflect-metadata-utils": "1.5.2",
     "@inversifyjs/uri": "workspace:*",
     "@inversifyjs/validation-common": "workspace:*"
   },
