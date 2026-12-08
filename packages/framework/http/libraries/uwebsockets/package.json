@@ -9,7 +9,7 @@
     "@inversifyjs/http-instrumentation-core": "workspace:*",
     "@inversifyjs/reflect-metadata-utils": "1.5.1",
     "uWebSockets.js": "github:uNetworking/uWebSockets.js#v20.72.0",
-    "statuses": "^2.0.2"
+    "statuses": "^3.0.0"
   },
   "devDependencies": {
     "@inversifyjs/foundation-oxfmt-config": "workspace:*",

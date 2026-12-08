@@ -6,7 +6,7 @@
   "description": "InversifyJs http Better Auth package",
   "dependencies": {
     "@inversifyjs/http-core": "workspace:*",
-    "statuses": "^2.0.2"
+    "statuses": "^3.0.0"
   },
   "devDependencies": {
     "@hono/node-server": "2.1.11",
