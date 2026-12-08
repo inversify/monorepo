@@ -14,7 +14,7 @@
     "@types/react": "19.3.3",
     "eslint": "10.16.0",
     "prettier": "3.10.2",
-    "typescript": "6.0.3"
+    "typescript": "7.0.2"
   },
   "homepage": "https://inversify.io",
   "keywords": [
