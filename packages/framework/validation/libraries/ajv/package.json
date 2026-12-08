@@ -5,8 +5,8 @@
   },
   "description": "InversifyJs http ajv validation package",
   "dependencies": {
-    "@inversifyjs/common": "2.0.2",
-    "@inversifyjs/reflect-metadata-utils": "1.5.1",
+    "@inversifyjs/common": "2.0.3",
+    "@inversifyjs/reflect-metadata-utils": "1.5.2",
     "@inversifyjs/validation-common": "workspace:*"
   },
   "devDependencies": {

@@ -7,7 +7,7 @@
   "dependencies": {
     "@inversifyjs/common": "workspace:*",
     "@inversifyjs/logger": "workspace:*",
-    "@inversifyjs/reflect-metadata-utils": "1.5.1"
+    "@inversifyjs/reflect-metadata-utils": "1.5.2"
   },
   "devDependencies": {
     "@inversifyjs/foundation-oxfmt-config": "workspace:*",

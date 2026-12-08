@@ -8,7 +8,7 @@
     "@inversifyjs/http-core": "workspace:*",
     "@inversifyjs/json-schema-pointer": "workspace:*",
     "@inversifyjs/logger": "workspace:*",
-    "@inversifyjs/reflect-metadata-utils": "1.5.1",
+    "@inversifyjs/reflect-metadata-utils": "1.5.2",
     "mime-types": "^3.0.2",
     "swagger-ui-dist": "^5.36.0"
   },
