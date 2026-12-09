@@ -6,7 +6,7 @@ import {
 } from '@inversifyjs/http-core';
 import { type BetterAuthOptions } from 'better-auth';
 import { inject, type Newable } from 'inversify';
-import status from 'statuses';
+import { message } from 'statuses';
 import type { HttpRequest, HttpResponse } from 'uWebSockets.js';
 
 import { type BetterAuth } from '../models/BetterAuth.js';
@@ -151,10 +151,11 @@ export function buildBetterAuthUwebSocketsController(
       response: HttpResponse,
     ): Promise<void> {
       const buffer: ArrayBuffer = await handlerResponse.arrayBuffer();
+      const statusMessage: string = getStatusMessage(handlerResponse.status);
 
       response.cork(() => {
         response.writeStatus(
-          `${handlerResponse.status.toString()} ${status(handlerResponse.status)}`,
+          `${handlerResponse.status.toString()} ${statusMessage}`,
         );
 
         for (const [key, value] of handlerResponse.headers) {
@@ -167,4 +168,14 @@ export function buildBetterAuthUwebSocketsController(
   }
 
   return BetterAuthUwebSocketsController;
+}
+
+function getStatusMessage(statusCode: number): string {
+  const statusMessage: string | undefined = message[statusCode];
+
+  if (statusMessage === undefined) {
+    throw new Error(`invalid status code: ${statusCode.toString()}`);
+  }
+
+  return statusMessage;
 }
