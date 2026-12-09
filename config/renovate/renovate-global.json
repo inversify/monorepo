@@ -1,5 +1,7 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-global-schema.json",
-  "allowedCommands": ["pnpm dlx @fission-ai/openspec update --force"],
+  "allowedCommands": [
+    "^pnpm dlx @fission-ai/openspec@\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)? update --force$"
+  ],
   "binarySource": "install"
 }
