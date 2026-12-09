@@ -9,7 +9,7 @@
     "@inversifyjs/http-instrumentation-core": "workspace:*",
     "@inversifyjs/reflect-metadata-utils": "1.5.2",
     "uWebSockets.js": "github:uNetworking/uWebSockets.js#v20.72.0",
-    "statuses": "^2.0.2"
+    "statuses": "^3.0.0"
   },
   "devDependencies": {
     "@inversifyjs/foundation-oxfmt-config": "workspace:*",
@@ -19,7 +19,6 @@
     "@stryker-mutator/vitest-runner": "10.1.1",
     "@stryker-mutator/typescript-checker": "10.1.1",
     "@types/node": "26.6.11",
-    "@types/statuses": "2.0.6",
     "@vitest/coverage-v8": "5.1.2",
     "oxfmt": "0.81.0",
     "oxlint": "1.96.0",

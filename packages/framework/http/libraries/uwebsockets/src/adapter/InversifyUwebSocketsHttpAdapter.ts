@@ -15,7 +15,7 @@ import {
 } from '@inversifyjs/http-core';
 import { type HttpInstrumentationContext } from '@inversifyjs/http-instrumentation-core';
 import { type Container } from 'inversify';
-import status from 'statuses';
+import { message } from 'statuses';
 import {
   App,
   getParts,
@@ -262,7 +262,9 @@ export class InversifyUwebSocketsHttpAdapter extends InversifyHttpAdapter<
   ): void {
     recordUwsHttpStatus(response, statusCode);
     response.cork((): void => {
-      response.writeStatus(`${statusCode.toString()} ${status(statusCode)}`);
+      response.writeStatus(
+        `${statusCode.toString()} ${getStatusMessage(statusCode)}`,
+      );
     });
   }
 
@@ -624,4 +626,14 @@ export class InversifyUwebSocketsHttpAdapter extends InversifyHttpAdapter<
 
     return parsedBody;
   }
+}
+
+function getStatusMessage(statusCode: number): string {
+  const statusMessage: string | undefined = message[statusCode];
+
+  if (statusMessage === undefined) {
+    throw new Error(`invalid status code: ${statusCode.toString()}`);
+  }
+
+  return statusMessage;
 }
