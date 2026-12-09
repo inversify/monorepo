@@ -4,15 +4,6 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "Update @fission-ai/openspec version tracked via generatedBy field in skill files",
-      "managerFilePatterns": ["/^\\.agent/skills/[^/]+/SKILL\\.md$/"],
-      "matchStrings": ["generatedBy:\\s*\"(?<currentValue>[^\"]+)\""],
-      "depNameTemplate": "@fission-ai/openspec",
-      "datasourceTemplate": "npm",
-      "versioningTemplate": "npm"
-    },
-    {
-      "customType": "regex",
       "description": "Update node version tracked in package.json devEngines field",
       "managerFilePatterns": ["/(^|/)package\\.json$/"],
       "matchStrings": [
@@ -136,7 +127,12 @@
       "description": "auto merge on patch or minor",
       "groupName": "auto merge on patch or minor",
       "matchUpdateTypes": ["patch", "minor"],
-      "matchPackageNames": ["!turbo", "!typescript", "!license-year"]
+      "matchPackageNames": [
+        "!turbo",
+        "!typescript",
+        "!license-year",
+        "!@fission-ai/openspec"
+      ]
     },
     {
       "description": "Group GitHub Actions updates",
@@ -158,7 +154,9 @@
       "groupName": "openspec",
       "matchPackageNames": ["@fission-ai/openspec"],
       "postUpgradeTasks": {
-        "commands": ["pnpm dlx @fission-ai/openspec update --force"],
+        "commands": [
+          "pnpm dlx @fission-ai/openspec@{{{newVersion}}} update --force"
+        ],
         "executionMode": "branch",
         "fileFilters": ["**/skills/**"],
         "installTools": {

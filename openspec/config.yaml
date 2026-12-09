@@ -10,6 +10,7 @@ context: |
   Domain: Dependency injection library ecosystem (InversifyJS)
   Internal deps: Use workspace:* protocol
   Build outputs: Mostly ESM at /lib, some packages have dual CJS/ESM via lib/cjs/ and lib/esm/
+  Run OpenSpec as `pnpm exec openspec` so the CLI is the @fission-ai/openspec version pinned in the root package.json.
 
 # Per-artifact rules (optional)
 # Add custom rules for specific artifacts.

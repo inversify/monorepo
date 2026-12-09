@@ -31,7 +31,11 @@ export default {
   workspaces: {
     ".": {
       entry: [],
-      ignoreDependencies: defaultWorkspaceProjectConfig.ignoreDependencies,
+      ignoreDependencies: [
+        ...defaultWorkspaceProjectConfig.ignoreDependencies,
+        // OpenSpec CLI for agents. Renovate bumps it and regenerates .agents/skills.
+        "@fission-ai/openspec",
+      ],
       project: [],
     },
     "packages/container/examples/*": defaultWorkspaceProjectConfig,
