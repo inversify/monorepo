@@ -12,7 +12,7 @@ describe(jsonFile, () => {
   describe('having a JSON object file', () => {
     let directoryFixture: string;
     let jsonPathFixture: string;
-    let result: ConfigObject;
+    let result: ConfigObject | undefined;
 
     beforeAll(async () => {
       directoryFixture = await mkdtemp(join(tmpdir(), 'inversify-config-'));

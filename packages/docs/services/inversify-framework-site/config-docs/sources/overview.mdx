@@ -5,6 +5,7 @@ title: Overview
 
 import objectSourceSource from '@inversifyjs/config-code-examples/generated/examples/v1/objectSource.ts.txt';
 import factorySourceSource from '@inversifyjs/config-code-examples/generated/examples/v1/factorySource.ts.txt';
+import firstPresentSourceSource from '@inversifyjs/config-code-examples/generated/examples/v1/firstPresentSource.ts.txt';
 import processEnvSourceSource from '@inversifyjs/config-code-examples/generated/examples/v1/processEnvSource.ts.txt';
 import jsonFileSourceSource from '@inversifyjs/config-code-examples/generated/examples/v1/jsonFileSource.ts.txt';
 import customMergedSourceSource from '@inversifyjs/config-code-examples/generated/examples/v1/customMergedSource.ts.txt';
@@ -12,7 +13,7 @@ import CodeBlock from '@theme/CodeBlock';
 
 # Sources
 
-`ConfigContainerModule` accepts a single `ConfigSource`. Built-in helpers cover the common cases; for multiple inputs, compose them in a custom source.
+`ConfigContainerModule` accepts a single `ConfigSource`. Built-in helpers cover the common cases. `firstPresent` folds several sources into that one slot by keeping the first object a source returns. A source returns `undefined` when it has nothing to read.
 
 ## object
 
@@ -26,9 +27,15 @@ Delegates loading to a function. The function may be sync or async.
 
 <CodeBlock language="ts">{factorySourceSource}</CodeBlock>
 
+## firstPresent
+
+Loads each source in order and returns the first object. Sources that return `undefined` are skipped. Later sources are not loaded after one produces a value. An empty object is a produced value. When every source abstains, `firstPresent` throws `InversifyConfigError`.
+
+<CodeBlock language="ts">{firstPresentSourceSource}</CodeBlock>
+
 ## processEnv
 
-Reads values from `process.env`.
+Copies values from `process.env` into a new object. The live environment stays mutable.
 
 ```ts
 interface ProcessEnvOptions {
@@ -36,7 +43,7 @@ interface ProcessEnvOptions {
 }
 ```
 
-When `pick` is omitted, all environment variables are included.
+When `pick` is omitted, all environment variables are copied. Missing keys are omitted. `load()` returns an object, including `{}` when none of the picked keys are set, so a `firstPresent` chain stops on `processEnv`. Put it after sources that abstain, such as a missing `.env` file.
 
 <CodeBlock language="ts">{processEnvSourceSource}</CodeBlock>
 

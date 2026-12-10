@@ -7,7 +7,7 @@ describe(processEnv, () => {
   describe('having pick options', () => {
     describe('when called', () => {
       const envKeyFixture: string = 'INVERSIFY_CONFIG_PROCESS_ENV_TEST';
-      let result: ConfigObject;
+      let result: ConfigObject | undefined;
 
       beforeAll(async () => {
         process.env[envKeyFixture] = 'value';
@@ -30,7 +30,7 @@ describe(processEnv, () => {
 
   describe('having pick options with a missing key', () => {
     describe('when called', () => {
-      let result: ConfigObject;
+      let result: ConfigObject | undefined;
 
       beforeAll(async () => {
         result = await processEnv({

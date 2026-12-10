@@ -38,7 +38,7 @@ interface ConfigContainerModuleOptions<TConfig = ConfigObject> {
 
 Parameters:
 
-- `source` (`ConfigSource`): Loads a plain configuration object.
+- `source` (`ConfigSource`): Loads a plain configuration object. `undefined` means the source has nothing to read, and the module throws `InversifyConfigError` instead of binding a service.
 - `validate` (optional): A Standard Schema or a custom `ConfigValidator`. When provided, the loaded object is validated and coerced before binding.
 - `serviceIdentifier` (optional): Service identifier used to bind the `ConfigService`. Defaults to `configServiceIdentifier`.
 
@@ -110,8 +110,10 @@ A config source produces a plain object:
 
 ```ts
 interface ConfigSource {
-  load(): ConfigObject | Promise<ConfigObject>;
+  load(): ConfigObject | undefined | Promise<ConfigObject | undefined>;
 }
 ```
+
+`undefined` means the source has nothing to read. Use [`firstPresent`](/config/sources/overview) when the next source should be tried.
 
 See [Sources](/config/sources/overview) for built-in helpers and optional packages.

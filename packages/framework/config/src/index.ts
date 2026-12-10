@@ -7,6 +7,7 @@ export { configServiceIdentifier } from './config/models/configServiceIdentifier
 export { InversifyConfigError } from './config/models/InversifyConfigError.js';
 export { ConfigContainerModule } from './config/services/ConfigContainerModule.js';
 export { factory } from './config/sources/factory.js';
+export { firstPresent } from './config/sources/firstPresent.js';
 export { jsonFile } from './config/sources/jsonFile.js';
 export type { JsonFileOptions } from './config/sources/jsonFile.js';
 export { object } from './config/sources/object.js';

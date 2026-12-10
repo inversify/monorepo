@@ -12,7 +12,7 @@ describe(yamlFile, () => {
   describe('having a YAML object file', () => {
     let directoryFixture: string;
     let yamlPathFixture: string;
-    let result: ConfigObject;
+    let result: ConfigObject | undefined;
 
     beforeAll(async () => {
       directoryFixture = await mkdtemp(join(tmpdir(), 'inversify-config-'));
@@ -94,20 +94,16 @@ describe(yamlFile, () => {
 
   describe('having a missing YAML file', () => {
     describe('when called', () => {
-      let result: unknown;
+      let result: ConfigObject | undefined;
 
       beforeAll(async () => {
-        try {
-          await yamlFile({
-            path: join(tmpdir(), 'inversify-config-missing.yaml'),
-          }).load();
-        } catch (error: unknown) {
-          result = error;
-        }
+        result = await yamlFile({
+          path: join(tmpdir(), 'inversify-config-missing.yaml'),
+        }).load();
       });
 
-      it('should throw an InversifyConfigError', () => {
-        expect(result).toBeInstanceOf(InversifyConfigError);
+      it('should return undefined', () => {
+        expect(result).toBeUndefined();
       });
     });
   });

@@ -13,12 +13,20 @@ export interface YamlFileOptions {
 
 export function yamlFile(options: YamlFileOptions): ConfigSource {
   return {
-    async load(): Promise<ConfigObject> {
+    async load(): Promise<ConfigObject | undefined> {
       let content: string;
 
       try {
         content = await readFile(options.path, 'utf8');
       } catch (error: unknown) {
+        if (
+          error instanceof Error &&
+          'code' in error &&
+          error.code === 'ENOENT'
+        ) {
+          return undefined;
+        }
+
         throw new InversifyConfigError(
           `Unable to read YAML config at "${options.path}"`,
           { cause: error },

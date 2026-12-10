@@ -47,7 +47,7 @@ interface EnvFileOptions {
 ```
 
 - Defaults to `.env` when `path` is omitted.
-- Missing files are ignored.
-- When multiple paths are provided, later files override earlier ones.
+- When every path is missing, `load()` returns `undefined`.
+- When at least one path exists, missing paths are ignored and later files override earlier ones.
 
 <CodeBlock language="ts">{envFileSourceSource}</CodeBlock>

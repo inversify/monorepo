@@ -12,7 +12,7 @@ describe(envFile, () => {
   describe('having an existing env file', () => {
     let directoryFixture: string;
     let envPathFixture: string;
-    let result: ConfigObject;
+    let result: ConfigObject | undefined;
 
     beforeAll(async () => {
       directoryFixture = await mkdtemp(join(tmpdir(), 'inversify-config-'));
@@ -38,7 +38,7 @@ describe(envFile, () => {
     let directoryFixture: string;
     let firstEnvPathFixture: string;
     let secondEnvPathFixture: string;
-    let result: ConfigObject;
+    let result: ConfigObject | undefined;
 
     beforeAll(async () => {
       directoryFixture = await mkdtemp(join(tmpdir(), 'inversify-config-'));
@@ -66,7 +66,7 @@ describe(envFile, () => {
 
   describe('having a missing env file', () => {
     describe('when called', () => {
-      let result: ConfigObject;
+      let result: ConfigObject | undefined;
 
       beforeAll(async () => {
         result = await envFile({
@@ -74,8 +74,34 @@ describe(envFile, () => {
         }).load();
       });
 
-      it('should return an empty object', () => {
-        expect(result).toStrictEqual({});
+      it('should return undefined', () => {
+        expect(result).toBeUndefined();
+      });
+    });
+  });
+
+  describe('having a missing env file followed by an existing env file', () => {
+    let directoryFixture: string;
+    let existingEnvPathFixture: string;
+    let result: ConfigObject | undefined;
+
+    beforeAll(async () => {
+      directoryFixture = await mkdtemp(join(tmpdir(), 'inversify-config-'));
+      existingEnvPathFixture = join(directoryFixture, '.env.local');
+      await writeFile(existingEnvPathFixture, 'PORT=4000\n');
+
+      result = await envFile({
+        path: [join(directoryFixture, '.env'), existingEnvPathFixture],
+      }).load();
+    });
+
+    afterAll(async () => {
+      await rm(directoryFixture, { force: true, recursive: true });
+    });
+
+    it('should return the parsed environment variables', () => {
+      expect(result).toStrictEqual({
+        PORT: '4000',
       });
     });
   });
