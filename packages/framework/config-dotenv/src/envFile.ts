@@ -20,13 +20,15 @@ export function envFile(options?: EnvFileOptions): ConfigSource {
         : [options.path];
 
   return {
-    async load(): Promise<ConfigObject> {
+    async load(): Promise<ConfigObject | undefined> {
       const config: ConfigObject = {};
+      let foundFile: boolean = false;
 
       for (const path of paths) {
         try {
           const content: string = await readFile(path, 'utf8');
           Object.assign(config, parse(content));
+          foundFile = true;
         } catch (error: unknown) {
           if (
             error instanceof Error &&
@@ -41,6 +43,10 @@ export function envFile(options?: EnvFileOptions): ConfigSource {
             { cause: error },
           );
         }
+      }
+
+      if (!foundFile) {
+        return undefined;
       }
 
       return config;

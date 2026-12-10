@@ -5,6 +5,7 @@ import { z } from 'zod';
 
 import { type ConfigService } from '../models/ConfigService.js';
 import { configServiceIdentifier } from '../models/configServiceIdentifier.js';
+import { type ConfigSource } from '../models/ConfigSource.js';
 import { InversifyConfigError } from '../models/InversifyConfigError.js';
 import { object } from '../sources/object.js';
 import { ConfigContainerModule } from './ConfigContainerModule.js';
@@ -127,6 +128,33 @@ describe(ConfigContainerModule, () => {
 
         it('should bind ConfigService under the custom service identifier', () => {
           expect(result).toStrictEqual({ HOST: 'localhost' });
+        });
+      });
+    });
+
+    describe('having a source that returns undefined', () => {
+      describe('when called', () => {
+        let result: unknown;
+
+        beforeAll(async () => {
+          const container: Container = new Container();
+          const source: ConfigSource = {
+            load: () => undefined,
+          };
+
+          try {
+            await container.loadAsync(
+              ConfigContainerModule.fromOptions({
+                source,
+              }),
+            );
+          } catch (error: unknown) {
+            result = error;
+          }
+        });
+
+        it('should throw an InversifyConfigError', () => {
+          expect(result).toBeInstanceOf(InversifyConfigError);
         });
       });
     });

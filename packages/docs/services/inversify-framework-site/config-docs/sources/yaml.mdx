@@ -46,6 +46,6 @@ interface YamlFileOptions {
 }
 ```
 
-The file must parse to a YAML object (not an array or scalar).
+The file must parse to a YAML object (not an array or scalar). A missing file makes `load()` return `undefined`. Other read and parse failures throw `InversifyConfigError`.
 
 <CodeBlock language="ts">{yamlFileSourceSource}</CodeBlock>

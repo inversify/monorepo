@@ -9,6 +9,7 @@ import { type ConfigContainerModuleOptions } from '../models/ConfigContainerModu
 import { type ConfigObject } from '../models/ConfigObject.js';
 import { type ConfigService } from '../models/ConfigService.js';
 import { configServiceIdentifier } from '../models/configServiceIdentifier.js';
+import { InversifyConfigError } from '../models/InversifyConfigError.js';
 import { ConfigServiceImplementation } from './ConfigServiceImplementation.js';
 
 export class ConfigContainerModule extends ContainerModule {
@@ -17,9 +18,13 @@ export class ConfigContainerModule extends ContainerModule {
       async (
         containerModuleOptions: ContainerModuleLoadOptions,
       ): Promise<void> => {
-        const rawConfig: ConfigObject = await Promise.resolve(
+        const rawConfig: ConfigObject | undefined = await Promise.resolve(
           options.source.load(),
         );
+
+        if (rawConfig === undefined) {
+          throw new InversifyConfigError('Config source produced no value');
+        }
 
         const config: unknown =
           options.validate === undefined
