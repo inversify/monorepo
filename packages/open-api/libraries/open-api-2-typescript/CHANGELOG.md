@@ -1,5 +1,13 @@
 # @inversifyjs/open-api-2-typescript
 
+## 0.3.3
+
+### Patch Changes
+
+- Updated typescript to 7.1
+- Updated dependencies
+  - @inversifyjs/json-schema-2-typescript@0.3.3
+
 ## 0.3.2
 
 ### Patch Changes
