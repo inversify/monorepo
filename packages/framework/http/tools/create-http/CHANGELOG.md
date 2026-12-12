@@ -1,5 +1,11 @@
 # @inversifyjs/create-http
 
+## 0.9.2
+
+### Patch Changes
+
+- Updated typescript to 7.1
+
 ## 0.9.1
 
 ### Patch Changes
