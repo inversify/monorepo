@@ -1,5 +1,11 @@
 # @inversifyjs/http-hono
 
+## 6.0.1
+
+### Patch Changes
+
+Updated `InversifyHonoHttpAdapter` so a global middleware can reply by returning a `Response`. `CorsMiddleware` now answers preflight requests when registered with `applyGlobalMiddleware`.
+
 ## 6.0.0
 
 ### Major Changes
