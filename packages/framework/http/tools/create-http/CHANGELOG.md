@@ -1,5 +1,11 @@
 # @inversifyjs/create-http
 
+## 0.9.3
+
+### Patch Changes
+
+- Updated templates to use `hono@5`
+
 ## 0.9.2
 
 ### Patch Changes
