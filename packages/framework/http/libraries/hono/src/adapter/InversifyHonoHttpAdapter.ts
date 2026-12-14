@@ -116,9 +116,7 @@ export class InversifyHonoHttpAdapter extends InversifyHttpAdapter<
     >[],
   ): void {
     for (const handler of handlerList) {
-      this._app.use(async (ctx: Context, next: Next): Promise<void> => {
-        await handler(ctx.req as HonoRequest, ctx, next);
-      });
+      this._app.use(this.#buildHonoMiddleware(handler));
     }
   }
 

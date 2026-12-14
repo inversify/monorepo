@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 
-import { ApplyMiddleware, Controller, Get } from '@inversifyjs/http-core';
-import { type Context, type Hono } from 'hono';
+import { ApplyMiddleware, Controller, Get, Post } from '@inversifyjs/http-core';
+import { type Context, Hono } from 'hono';
 import {
   type ClientRequest,
   type ClientRequestOptions,
@@ -164,6 +164,66 @@ describe(CorsMiddleware, () => {
           await expect(response.json()).resolves.toStrictEqual({
             message: 'Hello, World!',
           });
+        });
+      });
+    });
+    describe('having a CORS preflight request and a global CorsMiddleware', () => {
+      let app: Hono;
+
+      beforeAll(async () => {
+        @Controller('/users')
+        class UsersController {
+          @Post()
+          public create(): string {
+            return 'created';
+          }
+        }
+
+        const container: Container = new Container();
+        container
+          .bind(CorsMiddleware)
+          .toConstantValue(
+            new CorsMiddleware({ origin: ['http://localhost:3000'] }),
+          );
+        container.bind(UsersController).toSelf().inSingletonScope();
+
+        app = new Hono();
+
+        const inversifyHonoHttpAdapter: InversifyHonoHttpAdapter =
+          new InversifyHonoHttpAdapter(
+            container,
+            {
+              logger: false,
+            },
+            app,
+          );
+
+        inversifyHonoHttpAdapter.applyGlobalMiddleware(CorsMiddleware);
+
+        await inversifyHonoHttpAdapter.build();
+      });
+
+      describe('when called', () => {
+        let response: Response;
+
+        beforeAll(async () => {
+          response = await app.request('/users', {
+            headers: {
+              'Access-Control-Request-Method': 'POST',
+              Origin: 'http://localhost:3000',
+            },
+            method: 'OPTIONS',
+          });
+        });
+
+        it('should answer the preflight request', () => {
+          expect(response.status).toBe(204);
+          expect(response.headers.get('Access-Control-Allow-Origin')).toBe(
+            'http://localhost:3000',
+          );
+          expect(
+            response.headers.get('Access-Control-Allow-Methods'),
+          ).not.toBeNull();
         });
       });
     });
