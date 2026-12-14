@@ -229,6 +229,11 @@ export class InversifyHonoHttpAdapter extends InversifyHttpAdapter<
     response: Context,
     value?: object,
   ): Response {
+    // Hono v5 throws when serializing `undefined`, like `Response.json()` does.
+    if (value === undefined) {
+      return response.body(null);
+    }
+
     return response.json(value);
   }
 
@@ -415,15 +420,16 @@ export class InversifyHonoHttpAdapter extends InversifyHttpAdapter<
   }
 
   #parseQueriesRecord(request: HonoRequest): Record<string, string | string[]> {
-    const queries: Record<string, string | string[]> = request.queries();
+    const queries: Record<string, string | string[] | undefined> =
+      request.queries();
 
     for (const [key, value] of Object.entries(queries)) {
-      if ((value as string[]).length === 1) {
+      if (value?.length === 1) {
         queries[key] = (value as [string])[0];
       }
     }
 
-    return queries;
+    return queries as Record<string, string | string[]>;
   }
 
   #parseQueriesParam(

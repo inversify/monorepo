@@ -12,6 +12,6 @@ export class UnsuccessfulHonoMiddleware implements HonoMiddleware {
   ): Promise<Response> {
     response.status(HttpStatusCode.FORBIDDEN);
 
-    return response.json(undefined);
+    return response.body(null);
   }
 }
