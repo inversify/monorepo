@@ -1,0 +1,65 @@
+---
+sidebar_position: 5
+title: AMQP 1.0
+---
+
+import amqpPlaceOrderSource from '@inversifyjs/patterns-code-examples/generated/examples/v1/cqrs/amqpPlaceOrder.ts.txt';
+import CodeBlock from '@theme/CodeBlock';
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+# AMQP 1.0
+
+`@inversifyjs/framework-cqrs-amqp` publishes commands over [AMQP 1.0](https://www.amqp.org/). The handler's `transports` list includes an `Amqp1Dot0TransportDeclaration`, and `CqrsProvider` receives an `Amqp1Dot0TransportProvider`. `provide()` opens the connections those handlers reference.
+
+Queries and events stay in-process. This transport carries commands.
+
+## Install
+
+Install the package next to `@inversifyjs/framework-cqrs`. Decorator settings are the same as in [getting started](/patterns/cqrs/getting-started).
+
+<Tabs groupId="package-manager">
+  <TabItem value="npm" label="npm">
+
+```bash
+npm install @inversifyjs/framework-cqrs-amqp
+```
+
+  </TabItem>
+  <TabItem value="pnpm" label="pnpm">
+
+```bash
+pnpm add @inversifyjs/framework-cqrs-amqp
+```
+
+  </TabItem>
+  <TabItem value="yarn" label="yarn">
+
+```bash
+yarn add @inversifyjs/framework-cqrs-amqp
+```
+
+  </TabItem>
+</Tabs>
+
+Import the transport from `@inversifyjs/framework-cqrs-amqp/v1Dot0`.
+
+## Place an order
+
+<CodeBlock language="typescript">{amqpPlaceOrderSource}</CodeBlock>
+
+`startOrders(true)` is the process that consumes. `listenersEnabled` defaults to `false`, so a publisher calls `startOrders(false)`, then `publishPlaceOrder`. Both calls load this module before `provide()` and bind `PlaceOrderHandler`. The declaration is what ties `PlaceOrder` to the `orders` address, so the class has to be evaluated or `send()` reports that the command has no transport. Sending follows that declaration. The consumer constructs the handler from the binding, and `listenersEnabled` decides whether that process opens a receiver.
+
+`handle` records the order id. `readPlacedOrderIds` returns those ids after a message has been consumed.
+
+`stopOrders` closes the connection. Keep the transport returned by `startOrders` for that call.
+
+The declaration's `connectionIdentifier` matches the connection `identifier`. The address is a non-empty string. The default port is `5672`. Reconnect is enabled. Set `connectionOptions.tls` to connect with TLS, or `connectionOptions.sasl` for SASL. `sendTimeout` is unset, so a send waits until the peer settles it. A timeout, when you set one, can expire after the peer has already received the message.
+
+## Deserialize
+
+An AMQP handler implements `Amqp1Dot0CommandHandler`. `deserialize` builds the command from the message. The default `Amqp1Dot0JsonSerializer` writes `JSON.stringify(command)` into one UTF-8 data section, and this handler reads `id` and `sku` back.
+
+Return `undefined` when the message belongs to another handler on the same address. Handlers on that address run in registration order until one throws. A handler that returns a command has accepted the message. After every handler has been tried, the delivery is accepted when at least one handler accepted it. When every handler returns `undefined`, the delivery is rejected with `amqp:not-found`.
+
+A thrown `deserialize` or `handle` is logged, the remaining handlers are skipped, and the delivery is settled with `handlerErrorOutcome`. That option defaults to `reject`. `modified` and `release` are the other settlements.

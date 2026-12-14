@@ -131,6 +131,11 @@
       "inputs": ["src/**/*.{cts,mts,ts}"],
       "outputs": ["generated/**", "lib/**"]
     },
+    "@inversifyjs/patterns-code-examples#build": {
+      "dependsOn": ["^build"],
+      "inputs": ["src/**/*.{cts,mts,ts}", "tsconfig.json"],
+      "outputs": ["generated/**", "lib/**"]
+    },
     "@inversifyjs/validation-code-examples#build": {
       "dependsOn": ["^build"],
       "inputs": ["src/**/*.{cts,mts,ts}"],
@@ -147,12 +152,14 @@
         "grpc-docs/**",
         "logger-docs/**",
         "openapi-docs/**",
+        "patterns-docs/**",
         "src/**/*.{css,cts,mts,ts,tsx}",
         "static/**",
         "docusaurus.config.ts",
         "sidebars.ts",
         "sidebarsDb.ts",
         "sidebarsGrpc.ts",
+        "sidebarsPatterns.ts",
         "validation-docs/**",
         "versioned_docs/**",
         "versioned_sidebars/**"

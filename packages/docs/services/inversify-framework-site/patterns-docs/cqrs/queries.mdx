@@ -1,0 +1,21 @@
+---
+sidebar_position: 3
+title: Queries
+---
+
+import queryIdentifierSource from '@inversifyjs/patterns-code-examples/generated/examples/v1/cqrs/queryIdentifier.ts.txt';
+import CodeBlock from '@theme/CodeBlock';
+
+# Queries
+
+A query reads state. `QueryBus.send()` resolves to the value `handle` returns. [Getting started](/patterns/cqrs/getting-started) types that value as `Order | undefined` and loads it from an injected `OrderStore`. A thrown error rejects `send()`.
+
+A query has one handler. `provide()` throws `Query handler already defined for "GetOrder".` when a second handler is registered for that class, or for the same identifier.
+
+## Identifier
+
+`@Query({ identifier })` registers a name. The bus matches the query class first, then the identifier:
+
+<CodeBlock language="typescript">{queryIdentifierSource}</CodeBlock>
+
+`serviceIdentifier` works the same way as on a [command handler](/patterns/cqrs/commands).

@@ -1,0 +1,18 @@
+---
+sidebar_position: 10
+title: Patterns
+---
+
+import placeAndReadOrderSource from '@inversifyjs/patterns-code-examples/generated/examples/v1/cqrs/gettingStarted.ts.txt';
+import CodeBlock from '@theme/CodeBlock';
+import DocumentationButton from '../../src/components/DocumentationButton';
+
+`@inversifyjs/framework-cqrs` adds a CQRS pattern on an InversifyJS container. Commands change state, queries read it, and events announce what happened. Handlers are classes bound in the container.
+
+### Place an order and read it back
+
+<CodeBlock language="ts">{placeAndReadOrderSource}</CodeBlock>
+
+<DocumentationButton href="/patterns/introduction/getting-started/" target="_blank">
+  <span>View Full Documentation</span>
+</DocumentationButton>

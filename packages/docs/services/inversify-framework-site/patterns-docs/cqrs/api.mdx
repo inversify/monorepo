@@ -1,0 +1,170 @@
+---
+sidebar_position: 6
+title: API
+---
+
+import placeAndReadOrderSource from '@inversifyjs/patterns-code-examples/generated/examples/v1/cqrs/gettingStarted.ts.txt';
+import CodeBlock from '@theme/CodeBlock';
+
+# API
+
+`@inversifyjs/framework-cqrs` exports the provider, the buses, the decorators, and the transport contracts. The guides show complete programs. This page is the type reference.
+
+<CodeBlock language="ts">{placeAndReadOrderSource}</CodeBlock>
+
+## CqrsProvider
+
+```ts
+class CqrsProvider {
+  constructor(
+    transportProviders?: Iterable<TransportProvider<any>>,
+    options?: CqrsProviderOptions,
+  );
+
+  public getCommandBus(): CommandBus;
+  public getEventBus(): EventBus;
+  public getQueryBus(): QueryBus;
+  public provide(container: Container): Promise<void>;
+}
+```
+
+`transportProviders` are transports beyond the built-in sync transport. [AMQP 1.0](/patterns/cqrs/amqp) is the included one. The provider constructs the sync transport during `provide()`.
+
+```ts
+interface CqrsProviderOptions {
+  logger?: boolean | Logger;
+}
+```
+
+`logger` defaults to `true`, which builds a `ConsoleLogger`. `false` disables it. A `Logger` from `@inversifyjs/logger` is used as given. Event-handler failures are written with `logger.error`. See [events](/patterns/cqrs/events).
+
+`provide()` reads decorator metadata, initializes each transport, and builds the buses. Call it once. Import handler modules first, and bind handlers before the first `send()`.
+
+### Errors
+
+- A second `provide()` throws `Cannot provide CQRS more than once`.
+- `getCommandBus()` throws `Command bus not initialized. Ensure .provide() has been called first.` before `provide()`. The query and event getters use the same sentence with `Query bus` and `Event bus`.
+- `commandBus.send()` throws `No transport provider found for command PlaceOrder` when no transport listed that command.
+- `commandBus.send()` throws `No handler found for command PlaceOrder` when the sync transport has no handler for it.
+- `queryBus.send()` throws `No handler found for query GetOrder`.
+- `eventBus.send()` throws `No handler found for event OrderPlaced`.
+- A second query handler throws `Query handler already defined for "GetOrder".` during `provide()`.
+- A second `@Command` on the same class throws `Command already defined on target "PlaceOrder".` `@Query` and `@Event` use the same sentence with `Query` and `Event`.
+- A resolved command or query handler with no `handle` method makes `send()` throw `Handler for command PlaceOrder does not implement handle` or `Handler for query GetOrder does not implement handle`. An event handler with no `handle` method is logged. `eventBus.send()` returns, and the other handlers still run.
+
+## Commands
+
+```ts
+function Command(options: { identifier?: string | symbol }): ClassDecorator;
+
+interface CommandHandlerOptions {
+  command: Function;
+  serviceIdentifier?: ServiceIdentifier;
+  transports: TransportDeclaration[];
+}
+
+function CommandHandler(options: CommandHandlerOptions): ClassDecorator;
+
+interface CommandBus {
+  send(command: object): Promise<void>;
+}
+
+interface CqrsCommandHandler<TCommand extends object = object> {
+  handle(command: TCommand): Promise<void> | void;
+}
+```
+
+`command` is the command class. `transports` lists every transport that should receive it. `serviceIdentifier` replaces the handler class as the container key. See [commands](/patterns/cqrs/commands).
+
+```ts
+class SyncTransportDeclaration implements TransportDeclaration {
+  public readonly identifier: symbol;
+
+  constructor();
+}
+```
+
+## Queries
+
+```ts
+function Query(options: { identifier?: string | symbol }): ClassDecorator;
+
+interface QueryHandlerOptions {
+  query: Function;
+  serviceIdentifier?: ServiceIdentifier;
+}
+
+function QueryHandler(options: QueryHandlerOptions): ClassDecorator;
+
+interface QueryBus {
+  send<TResult = unknown>(query: object): Promise<TResult>;
+}
+
+interface CqrsQueryHandler<TQuery extends object = object, TResult = unknown> {
+  handle(query: TQuery): Promise<TResult> | TResult;
+}
+```
+
+`send()` resolves to the handler's return value. The type argument is the caller's claim about that value. See [queries](/patterns/cqrs/queries).
+
+## Events
+
+```ts
+function Event(options: { identifier?: string | symbol }): ClassDecorator;
+
+interface EventHandlerOptions {
+  event: Function;
+  serviceIdentifier?: ServiceIdentifier;
+}
+
+function EventHandler(options: EventHandlerOptions): ClassDecorator;
+
+interface EventBus {
+  send(event: object): void;
+}
+
+interface CqrsEventHandler<TEvent extends object = object> {
+  handle(event: TEvent): Promise<void> | void;
+}
+```
+
+`send()` returns before handlers finish. A handler error is logged and the other handlers still run. See [events](/patterns/cqrs/events).
+
+## Transports
+
+```ts
+interface TransportDeclaration {
+  identifier: string | symbol;
+}
+
+interface TransportProvider<TParams> {
+  getConfigList(): Iterable<TransportProviderConfig<TParams>>;
+  getIdentifier(): string | symbol;
+  initialize(
+    container: Container,
+    configList: Iterable<CommandHandlerConfig>,
+  ): Promise<void>;
+  send(command: object, params: TParams): Promise<void>;
+}
+
+interface TransportProviderConfig<TParams> {
+  readonly params: TParams;
+  readonly type: Function;
+}
+
+interface CommandHandlerConfig {
+  command: {
+    identifier: string | symbol | undefined;
+    type: Function;
+  };
+  handler: Function;
+  serviceIdentifier: ServiceIdentifier | undefined;
+  transport: TransportDeclaration;
+}
+```
+
+`provide()` calls `initialize` with one `CommandHandlerConfig` per transport declaration on each command handler. `type` is the command class and `handler` is the handler class. Resolve `serviceIdentifier` when it is set, and the handler class when it is not.
+
+After `initialize`, `CqrsProvider` reads `getConfigList()`. Each entry maps a command class to the `params` passed back into `send()`.
+
+`CommandHandlerMetadata`, `QueryHandlerMetadata`, and `EventHandlerMetadata` are also exported. They are the decorator records `provide()` reads. Transport code receives `CommandHandlerConfig`, which is the per-transport view of a command handler.

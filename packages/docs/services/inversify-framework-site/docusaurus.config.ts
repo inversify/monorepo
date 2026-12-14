@@ -105,6 +105,15 @@ const config: Config = {
     [
       '@docusaurus/plugin-content-docs',
       {
+        id: 'patterns',
+        path: 'patterns-docs',
+        routeBasePath: 'patterns',
+        sidebarPath: './sidebarsPatterns.ts',
+      },
+    ],
+    [
+      '@docusaurus/plugin-content-docs',
+      {
         id: 'validation',
         path: 'validation-docs',
         routeBasePath: 'validation',
@@ -202,6 +211,10 @@ const config: Config = {
               to: '/opentelemetry/introduction/getting-started',
             },
             {
+              label: 'Patterns Docs',
+              to: '/patterns/introduction/getting-started',
+            },
+            {
               label: 'Validation Docs',
               to: '/validation/introduction/getting-started',
             },
@@ -252,6 +265,10 @@ const config: Config = {
               to: '/opentelemetry/introduction/getting-started',
             },
             {
+              label: 'Patterns Docs',
+              to: '/patterns/introduction/getting-started',
+            },
+            {
               label: 'Validation Docs',
               to: '/validation/introduction/getting-started',
             },
@@ -297,6 +314,11 @@ const config: Config = {
         },
         {
           docsPluginId: 'opentelemetry',
+          position: 'right',
+          type: 'docsVersionDropdown',
+        },
+        {
+          docsPluginId: 'patterns',
           position: 'right',
           type: 'docsVersionDropdown',
         },

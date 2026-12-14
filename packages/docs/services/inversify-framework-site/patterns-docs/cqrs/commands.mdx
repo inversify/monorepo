@@ -1,0 +1,43 @@
+---
+sidebar_position: 2
+title: Commands
+---
+
+import multipleCommandHandlersSource from '@inversifyjs/patterns-code-examples/generated/examples/v1/cqrs/multipleCommandHandlers.ts.txt';
+import commandIdentifierSource from '@inversifyjs/patterns-code-examples/generated/examples/v1/cqrs/commandIdentifier.ts.txt';
+import commandServiceIdentifierSource from '@inversifyjs/patterns-code-examples/generated/examples/v1/cqrs/commandServiceIdentifier.ts.txt';
+import CodeBlock from '@theme/CodeBlock';
+
+# Commands
+
+A command asks the application to change state. `CommandBus.send()` resolves when every handler for that command has finished. A value returned from `handle` is discarded. A thrown error rejects `send()`.
+
+Decorators and installation are covered in [getting started](/patterns/cqrs/getting-started).
+
+## Sync transport
+
+`SyncTransportDeclaration` is the in-process transport. `CqrsProvider` creates that transport itself. List the declaration in the handler's `transports` so `send()` delivers the command to the handler.
+
+Handlers run in registration order, and `send()` waits for each one:
+
+<CodeBlock language="typescript">{multipleCommandHandlersSource}</CodeBlock>
+
+## Identifier
+
+The bus selects handlers by the command's class. `@Command({ identifier })` also registers a name. A different class that carries the same identifier resolves to the handlers registered for that name:
+
+<CodeBlock language="typescript">{commandIdentifierSource}</CodeBlock>
+
+`ExternalPlaceOrder` is a different class. It carries `order.place`, so `PlaceOrderHandler` runs for it. Queries and events use the same name lookup. A query keeps a single handler, which the [queries](/patterns/cqrs/queries) guide covers.
+
+## Service identifier
+
+The handler class is the binding key. Set `serviceIdentifier` when the handler is bound to another token, and bind that token in the container:
+
+<CodeBlock language="typescript">{commandServiceIdentifierSource}</CodeBlock>
+
+Query handlers and event handlers accept the same option.
+
+## More than one transport
+
+`transports` is a list. `send()` starts every transport in that list together and fulfills when every one has finished. If one transport fails, `send()` rejects as soon as that failure is known. The other transports are left running. [AMQP 1.0](/patterns/cqrs/amqp) publishes a command to a broker.
