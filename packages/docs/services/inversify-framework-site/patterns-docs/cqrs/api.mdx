@@ -50,7 +50,7 @@ interface CqrsProviderOptions {
 - `eventBus.send()` throws `No handler found for event OrderPlaced`.
 - A second query handler throws `Query handler already defined for "GetOrder".` during `provide()`.
 - A second `@Command` on the same class throws `Command already defined on target "PlaceOrder".` `@Query` and `@Event` use the same sentence with `Query` and `Event`.
-- A resolved value with no `handle` method throws `Handler for command PlaceOrder does not implement handle`. Queries and events use the same sentence with `query` and `event`.
+- A resolved command or query handler with no `handle` method makes `send()` throw `Handler for command PlaceOrder does not implement handle` or `Handler for query GetOrder does not implement handle`. An event handler with no `handle` method is logged. `eventBus.send()` returns, and the other handlers still run.
 
 ## Commands
 

@@ -133,7 +133,7 @@
     },
     "@inversifyjs/patterns-code-examples#build": {
       "dependsOn": ["^build"],
-      "inputs": ["src/**/*.{cts,mts,ts}"],
+      "inputs": ["src/**/*.{cts,mts,ts}", "tsconfig.json"],
       "outputs": ["generated/**", "lib/**"]
     },
     "@inversifyjs/validation-code-examples#build": {

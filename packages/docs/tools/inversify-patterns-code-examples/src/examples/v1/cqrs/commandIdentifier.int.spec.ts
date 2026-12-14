@@ -14,4 +14,21 @@ describe(placeOrders, () => {
       expect(result).toStrictEqual(['order-1', 'order-2']);
     });
   });
+
+  describe('when called concurrently', () => {
+    let firstResult: unknown;
+    let secondResult: unknown;
+
+    beforeAll(async () => {
+      [firstResult, secondResult] = await Promise.all([
+        placeOrders(),
+        placeOrders(),
+      ]);
+    });
+
+    it('should record each call on its own', () => {
+      expect(firstResult).toStrictEqual(['order-1', 'order-2']);
+      expect(secondResult).toStrictEqual(['order-1', 'order-2']);
+    });
+  });
 });

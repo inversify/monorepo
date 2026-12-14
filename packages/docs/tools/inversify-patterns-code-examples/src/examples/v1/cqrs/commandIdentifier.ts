@@ -6,9 +6,15 @@ import {
   SyncTransportDeclaration,
   type CqrsCommandHandler,
 } from '@inversifyjs/framework-cqrs';
-import { Container } from 'inversify';
+import {
+  Container,
+  inject,
+  injectable,
+  type ServiceIdentifier,
+} from 'inversify';
 
-const placedOrderIds: string[] = [];
+const placedOrderIdsServiceIdentifier: ServiceIdentifier<string[]> =
+  Symbol.for('placedOrderIds');
 
 @Command({
   identifier: 'order.place',
@@ -30,20 +36,33 @@ class ExternalPlaceOrder {
   ) {}
 }
 
+@injectable()
 @CommandHandler({
   command: PlaceOrder,
   transports: [new SyncTransportDeclaration()],
 })
 class PlaceOrderHandler implements CqrsCommandHandler<PlaceOrder> {
+  readonly #placedOrderIds: string[];
+
+  constructor(
+    @inject(placedOrderIdsServiceIdentifier) placedOrderIds: string[],
+  ) {
+    this.#placedOrderIds = placedOrderIds;
+  }
+
   public handle(command: PlaceOrder): void {
-    placedOrderIds.push(command.id);
+    this.#placedOrderIds.push(command.id);
   }
 }
 
 export async function placeOrders(): Promise<string[]> {
+  const placedOrderIds: string[] = [];
   const container: Container = new Container();
   const provider: CqrsProvider = new CqrsProvider();
 
+  container
+    .bind(placedOrderIdsServiceIdentifier)
+    .toConstantValue(placedOrderIds);
   container.bind(PlaceOrderHandler).toSelf();
 
   await provider.provide(container);

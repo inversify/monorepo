@@ -40,4 +40,4 @@ Query handlers and event handlers accept the same option.
 
 ## More than one transport
 
-`transports` is a list. `send()` delivers the command to every transport in that list and waits for all of them. A failure from any transport rejects `send()`. [AMQP 1.0](/patterns/cqrs/amqp) publishes a command to a broker.
+`transports` is a list. `send()` starts every transport in that list together and fulfills when every one has finished. If one transport fails, `send()` rejects as soon as that failure is known. The other transports are left running. [AMQP 1.0](/patterns/cqrs/amqp) publishes a command to a broker.
