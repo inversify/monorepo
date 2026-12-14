@@ -8,6 +8,7 @@ import {
   Body,
   Controller,
   type EventSink,
+  ForbiddenHttpResponse,
   Get,
   type Guard,
   type HttpInstrumentationEvent,
@@ -322,6 +323,104 @@ describe(InversifyHonoHttpAdapter, () => {
 
           expect(response.status).toBe(200);
           await expect(response.text()).resolves.toBe('');
+        });
+      });
+    });
+
+    describe('having a global middleware returning a response without calling next', () => {
+      describe('when called', () => {
+        it('should reply with the middleware response', async () => {
+          @injectable()
+          class ShortCircuitMiddleware implements HonoMiddleware {
+            public async execute(): Promise<Response> {
+              return new Response(null, {
+                headers: {
+                  'x-short-circuit': 'true',
+                },
+                status: 204,
+              });
+            }
+          }
+
+          @Controller('/short-circuit')
+          class ShortCircuitController {
+            @Get()
+            public async get(): Promise<string> {
+              return 'controller';
+            }
+          }
+
+          const app: Hono = new Hono();
+          const container: Container = new Container();
+
+          container.bind(ShortCircuitMiddleware).toSelf().inSingletonScope();
+          container.bind(ShortCircuitController).toSelf().inSingletonScope();
+
+          const adapter: InversifyHonoHttpAdapter =
+            new InversifyHonoHttpAdapter(
+              container,
+              {
+                logger: false,
+              },
+              app,
+            );
+
+          adapter.applyGlobalMiddleware(ShortCircuitMiddleware);
+
+          await adapter.build();
+
+          const response: Response = await app.request('/short-circuit');
+
+          expect(response.status).toBe(204);
+          expect(response.headers.get('x-short-circuit')).toBe('true');
+          await expect(response.text()).resolves.toBe('');
+        });
+      });
+    });
+
+    describe('having a global middleware throwing an error http response', () => {
+      describe('when called', () => {
+        it('should reply with the error http response', async () => {
+          @injectable()
+          class ThrowingMiddleware implements HonoMiddleware {
+            public async execute(): Promise<undefined> {
+              throw new ForbiddenHttpResponse({ message: 'forbidden' });
+            }
+          }
+
+          @Controller('/throwing')
+          class ThrowingController {
+            @Get()
+            public async get(): Promise<string> {
+              return 'controller';
+            }
+          }
+
+          const app: Hono = new Hono();
+          const container: Container = new Container();
+
+          container.bind(ThrowingMiddleware).toSelf().inSingletonScope();
+          container.bind(ThrowingController).toSelf().inSingletonScope();
+
+          const adapter: InversifyHonoHttpAdapter =
+            new InversifyHonoHttpAdapter(
+              container,
+              {
+                logger: false,
+              },
+              app,
+            );
+
+          adapter.applyGlobalMiddleware(ThrowingMiddleware);
+
+          await adapter.build();
+
+          const response: Response = await app.request('/throwing');
+
+          expect(response.status).toBe(403);
+          await expect(response.json()).resolves.toStrictEqual({
+            message: 'forbidden',
+          });
         });
       });
     });
