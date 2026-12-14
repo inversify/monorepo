@@ -1,0 +1,61 @@
+---
+sidebar_position: 1
+title: Getting started
+---
+
+import placeAndReadOrderSource from '@inversifyjs/patterns-code-examples/generated/examples/v1/cqrs/gettingStarted.ts.txt';
+import CodeBlock from '@theme/CodeBlock';
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+# Getting started
+
+`@inversifyjs/framework-cqrs` runs commands, queries, and events through an InversifyJS container. A command changes state, a query reads it, and an event announces a change. Each handler is a class the container constructs.
+
+Commands in this guide use the built-in sync transport, which runs handlers in the same process. [AMQP 1.0](/patterns/cqrs/amqp) carries a command to another process.
+
+## Install dependencies
+
+Install `inversify` and `@inversifyjs/framework-cqrs`:
+
+<Tabs groupId="package-manager">
+  <TabItem value="npm" label="npm">
+
+```bash
+npm install inversify @inversifyjs/framework-cqrs
+```
+
+  </TabItem>
+  <TabItem value="pnpm" label="pnpm">
+
+```bash
+pnpm add inversify @inversifyjs/framework-cqrs
+```
+
+  </TabItem>
+  <TabItem value="yarn" label="yarn">
+
+```bash
+yarn add inversify @inversifyjs/framework-cqrs
+```
+
+  </TabItem>
+</Tabs>
+
+:::warning
+
+Enable [experimentalDecorators](https://www.typescriptlang.org/tsconfig/#experimentalDecorators) and [emitDecoratorMetadata](https://www.typescriptlang.org/tsconfig/#emitDecoratorMetadata) in `tsconfig.json`.
+
+:::
+
+## Place an order and read it back
+
+`CqrsProvider` builds the three buses. Import handler modules before `provide()`, so their decorators have run, bind the handlers, and call `provide()` once.
+
+`placeAndReadOrder` stores an order with a command and loads it with a query. Both handlers share one `OrderStore`.
+
+<CodeBlock language="typescript">{placeAndReadOrderSource}</CodeBlock>
+
+`commandBus.send()` resolves after the command handler finishes. `queryBus.send()` resolves to the value the query handler returns.
+
+Continue with [commands](/patterns/cqrs/commands), [queries](/patterns/cqrs/queries), and [events](/patterns/cqrs/events). The [API reference](/patterns/cqrs/api) lists the types.

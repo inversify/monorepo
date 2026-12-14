@@ -1,0 +1,35 @@
+---
+sidebar_position: 4
+title: Events
+---
+
+import eventsSource from '@inversifyjs/patterns-code-examples/generated/examples/v1/cqrs/events.ts.txt';
+import eventHandlerFailureSource from '@inversifyjs/patterns-code-examples/generated/examples/v1/cqrs/eventHandlerFailure.ts.txt';
+import cqrsLoggerSource from '@inversifyjs/patterns-code-examples/generated/examples/v1/cqrs/cqrsLogger.ts.txt';
+import CodeBlock from '@theme/CodeBlock';
+
+# Events
+
+An event announces something that already happened. Several handlers can listen to one event. `EventBus.send()` returns before those handlers run:
+
+<CodeBlock language="typescript">{eventsSource}</CodeBlock>
+
+`afterSend` is empty because `send()` has already returned. `afterHandlers` is the list once the handlers have finished. `@Event({ identifier })` uses the same name lookup as [commands](/patterns/cqrs/commands).
+
+`send()` throws `No handler found for event OrderPlaced` when nothing is registered for that event. That check happens in the call itself.
+
+## A handler that throws
+
+A handler error is written with `logger.error`. The other handlers still run:
+
+<CodeBlock language="typescript">{eventHandlerFailureSource}</CodeBlock>
+
+`logger: false` disables that log. The first argument of `CqrsProvider` is the list of extra command transports. An empty list leaves command delivery on the built-in sync transport. Events are dispatched by the provider.
+
+## Logger
+
+The default logger is a `ConsoleLogger`. Pass a [`Logger`](/logger/introduction/getting-started) when the application already has one:
+
+<CodeBlock language="typescript">{cqrsLoggerSource}</CodeBlock>
+
+Install `@inversifyjs/logger` to import `ConsoleLogger`.

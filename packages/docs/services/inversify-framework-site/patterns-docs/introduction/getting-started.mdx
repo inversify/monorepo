@@ -1,0 +1,10 @@
+---
+sidebar_position: 1
+title: Getting started
+---
+
+# Getting started
+
+Patterns are architectural building blocks that sit on an InversifyJS container. Each pattern in this section has its own guide.
+
+[CQRS](/patterns/cqrs/getting-started) is the first one. `@inversifyjs/framework-cqrs` separates commands that change state, queries that read it, and events that announce a change. Handlers are classes resolved from the container. Commands can run in-process, or leave the process through `@inversifyjs/framework-cqrs-amqp`.
