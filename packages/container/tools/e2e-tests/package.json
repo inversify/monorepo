@@ -14,11 +14,11 @@
   "devDependencies": {
     "@inversifyjs/foundation-oxfmt-config": "workspace:*",
     "@inversifyjs/foundation-oxlint-config": "workspace:*",
-    "@rspack/cli": "2.3.6",
-    "@rspack/core": "2.3.6",
-    "@types/node": "26.6.11",
-    "oxfmt": "0.81.0",
-    "oxlint": "1.96.0",
+    "@rspack/cli": "2.3.7",
+    "@rspack/core": "2.3.7",
+    "@types/node": "26.6.12",
+    "oxfmt": "0.82.0",
+    "oxlint": "1.97.0",
     "oxlint-tsgolint": "7.0.2009",
     "rimraf": "6.1.4",
     "typescript": "7.0.2"

@@ -80,7 +80,7 @@
       ]
     }
   },
-  "constraints": { "pnpm": "12.26.0" },
+  "constraints": { "pnpm": "12.29.0" },
   "dependencyDashboard": false,
   "extends": [
     ":disableRateLimiting",
