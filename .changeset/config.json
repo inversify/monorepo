@@ -25,13 +25,9 @@
     ],
     [
       "@inversifyjs/http-core",
-      "@inversifyjs/http-express",
-      "@inversifyjs/http-fastify",
-      "@inversifyjs/http-hono",
       "@inversifyjs/http-instrumentation-core",
       "@inversifyjs/http-open-api",
       "@inversifyjs/http-opentelemetry",
-      "@inversifyjs/http-uwebsockets",
       "@inversifyjs/http-validation"
     ],
     ["@inversifyjs/grpc-core", "@inversifyjs/grpc-js"]

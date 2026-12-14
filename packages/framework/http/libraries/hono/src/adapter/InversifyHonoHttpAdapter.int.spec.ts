@@ -291,6 +291,41 @@ describe(InversifyHonoHttpAdapter, () => {
   });
 
   describe('.build', () => {
+    describe('having a controller returning undefined', () => {
+      describe('when called', () => {
+        it('should reply with an empty body', async () => {
+          @Controller('/empty')
+          class EmptyController {
+            @Get()
+            public async get(): Promise<undefined> {
+              return undefined;
+            }
+          }
+
+          const app: Hono = new Hono();
+          const container: Container = new Container();
+
+          container.bind(EmptyController).toSelf().inSingletonScope();
+
+          const adapter: InversifyHonoHttpAdapter =
+            new InversifyHonoHttpAdapter(
+              container,
+              {
+                logger: false,
+              },
+              app,
+            );
+
+          await adapter.build();
+
+          const response: Response = await app.request('/empty');
+
+          expect(response.status).toBe(200);
+          await expect(response.text()).resolves.toBe('');
+        });
+      });
+    });
+
     describe('having no instrumentation', () => {
       describe('when called', () => {
         it('should serve the route', async () => {
@@ -540,9 +575,9 @@ describe(InversifyHonoHttpAdapter, () => {
       });
     });
 
-    describe('having middleware that rejects after instrumentation', () => {
+    describe('having middleware that throws a non Error value after instrumentation', () => {
       describe('when a request is served', () => {
-        it('should record status 500 and rethrow', async () => {
+        it('should reply and record status 500', async () => {
           const app: Hono = new Hono();
           const sink: RecordingSink = new RecordingSink();
           const failure: string = 'boom';
@@ -557,18 +592,19 @@ describe(InversifyHonoHttpAdapter, () => {
           );
 
           app.use(async (): Promise<void> => {
-            // Hono handles a thrown Error inside next(). A non-Error rejects it.
+            // Since hono@5, a non Error value is wrapped and handled by onError.
             // eslint-disable-next-line @typescript-eslint/only-throw-error
             throw failure;
           });
 
-          await expect(app.request('/boom')).rejects.toBe(failure);
+          const response: Response = await app.request('/boom');
 
           const sent: Extract<
             HttpInstrumentationEvent,
             { type: 'http.response.sent' }
           > = requireEvent(sink.events, 'http.response.sent');
 
+          expect(response.status).toBe(500);
           expect(sent.statusCode).toBe(500);
         });
       });
