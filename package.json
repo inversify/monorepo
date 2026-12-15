@@ -21,7 +21,7 @@
     "knip": "6.55.0",
     "lint-staged": "17.7.0",
     "sponsorkit": "19.0.0",
-    "turbo": "2.11.13"
+    "turbo": "2.11.14"
   },
   "homepage": "https://inversify.io",
   "keywords": [],
