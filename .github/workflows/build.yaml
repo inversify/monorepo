@@ -113,7 +113,7 @@ jobs:
       - uses: ./.github/actions/setup
 
       - name: Setup K6
-        uses: grafana/setup-k6-action@db07bd9765aac508ef18982e52ab937fe633a065 # v1.2.1
+        uses: grafana/setup-k6-action@c47136d33d365efbeb9ae7266908b5dcf98cdece # v1.3.0
 
       - name: Compile source files
         run: pnpm run build
