@@ -54,7 +54,7 @@ overrides:
   better-sqlite3: 13.2.0
   fastify: 5.12.9
   hono: 5.0.2
-  postcss: 8.5.34
+  postcss: 8.5.35
   react: 19.3.1
   react-dom: 19.3.1
   undici-types: 8.14.1

@@ -7,7 +7,7 @@
   "dependencies": {
     "@fastify/cookie": "11.1.5",
     "@fastify/formbody": "9.0.2",
-    "@fastify/multipart": "10.1.9",
+    "@fastify/multipart": "10.1.10",
     "@inversifyjs/http-core": "workspace:*",
     "@inversifyjs/http-instrumentation-core": "workspace:*"
   },

@@ -19,7 +19,7 @@
     "uWebSockets.js": "github:uNetworking/uWebSockets.js#v20.72.0"
   },
   "devDependencies": {
-    "@fastify/multipart": "10.1.9",
+    "@fastify/multipart": "10.1.10",
     "@inversifyjs/foundation-oxfmt-config": "workspace:*",
     "@inversifyjs/foundation-oxlint-config": "workspace:*",
     "@types/express": "5.0.6",

@@ -14,10 +14,10 @@
     "ts-morph": "28.0.0"
   },
   "devDependencies": {
-    "@cursor/sdk": "1.5.7",
+    "@cursor/sdk": "1.6.0",
     "@inversifyjs/foundation-oxfmt-config": "workspace:*",
     "@inversifyjs/foundation-oxlint-config": "workspace:*",
-    "@openai/codex-sdk": "0.177.1",
+    "@openai/codex-sdk": "0.177.3",
     "@opencode-ai/sdk": "1.19.6",
     "@types/node": "26.6.12",
     "@vitest/coverage-v8": "5.1.2",
