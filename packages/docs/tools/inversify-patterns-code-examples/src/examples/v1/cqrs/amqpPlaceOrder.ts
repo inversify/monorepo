@@ -5,7 +5,7 @@ import {
   CqrsProvider,
 } from '@inversifyjs/framework-cqrs';
 import {
-  type Amqp1Dot0CommandHandler,
+  type Amqp1Dot0MessageHandler,
   type Amqp1Dot0Message,
   Amqp1Dot0TransportDeclaration,
   Amqp1Dot0TransportProvider,
@@ -49,7 +49,7 @@ function isPlaceOrderPayload(value: unknown): value is PlaceOrderPayload {
     }),
   ],
 })
-class PlaceOrderHandler implements Amqp1Dot0CommandHandler<PlaceOrder> {
+class PlaceOrderHandler implements Amqp1Dot0MessageHandler<PlaceOrder> {
   public deserialize(message: Amqp1Dot0Message): PlaceOrder | undefined {
     if (message.body.kind !== 'data') {
       return undefined;

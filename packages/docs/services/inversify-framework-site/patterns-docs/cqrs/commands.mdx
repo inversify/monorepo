@@ -18,7 +18,7 @@ Decorators and installation are covered in [getting started](/patterns/cqrs/gett
 
 `SyncTransportDeclaration` is the in-process transport. `CqrsProvider` creates that transport itself. List the declaration in the handler's `transports` so `send()` delivers the command to the handler.
 
-Handlers run in registration order, and `send()` waits for each one:
+Every handler starts at once, and `send()` waits until all of them settle. When a handler fails, the others still run, and `send()` rejects once they are done:
 
 <CodeBlock language="typescript">{multipleCommandHandlersSource}</CodeBlock>
 

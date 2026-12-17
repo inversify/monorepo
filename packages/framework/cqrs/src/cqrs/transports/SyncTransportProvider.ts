@@ -6,22 +6,22 @@ import {
   isCqrsHandler,
 } from '../calculations/isCqrsHandler.js';
 import { readServiceIdentifier } from '../calculations/readServiceIdentifier.js';
-import { type CommandHandlerConfig } from '../models/CommandHandlerConfig.js';
+import { type HandlerConfig } from '../models/HandlerConfig.js';
 import { type TransportProvider } from '../models/TransportProvider.js';
 import { type TransportProviderConfig } from '../models/TransportProviderConfig.js';
-import { CommandHandlerRouter } from '../routers/CommandHandlerRouter.js';
+import { MessageHandlerRouter } from '../routers/MessageHandlerRouter.js';
 
 export const syncTransportIdentifier: symbol = Symbol.for(
   '@inversifyjs/cqrs/syncTransportIdentifier',
 );
 
 export class SyncTransportProvider implements TransportProvider<undefined> {
-  readonly #commandHandlerRouter: CommandHandlerRouter;
+  readonly #messageHandlerRouter: MessageHandlerRouter;
   #container: Container | undefined;
   #initialized: boolean;
 
   constructor() {
-    this.#commandHandlerRouter = new CommandHandlerRouter();
+    this.#messageHandlerRouter = new MessageHandlerRouter();
     this.#container = undefined;
     this.#initialized = false;
   }
@@ -29,7 +29,7 @@ export class SyncTransportProvider implements TransportProvider<undefined> {
   public getConfigList(): Iterable<TransportProviderConfig<undefined>> {
     const configList: TransportProviderConfig<undefined>[] = [];
 
-    for (const type of this.#commandHandlerRouter.getRegisteredTypes()) {
+    for (const type of this.#messageHandlerRouter.getRegisteredTypes()) {
       configList.push({
         params: undefined,
         type,
@@ -45,7 +45,7 @@ export class SyncTransportProvider implements TransportProvider<undefined> {
 
   public async initialize(
     container: Container,
-    configList: Iterable<CommandHandlerConfig>,
+    configList: Iterable<HandlerConfig>,
   ): Promise<void> {
     if (this.#initialized) {
       throw new Error('Sync transport is already initialized');
@@ -60,51 +60,87 @@ export class SyncTransportProvider implements TransportProvider<undefined> {
     this.#initialized = true;
   }
 
-  public async send(command: object, _params: undefined): Promise<void> {
-    if (this.#container === undefined) {
+  /**
+   * Starts every handler of the message at once, so a slow handler does not
+   * delay the others. Once all of them settled, a failure is thrown as is, or
+   * as an AggregateError, in registration order, when several handlers
+   * failed.
+   */
+  public async send(message: object, _params: undefined): Promise<void> {
+    const container: Container | undefined = this.#container;
+
+    if (container === undefined) {
       throw new Error('Sync transport is not initialized');
     }
 
     const serviceIdentifierList: ServiceIdentifier[] | undefined =
-      this.#commandHandlerRouter.route(command);
+      this.#messageHandlerRouter.route(message);
 
     if (serviceIdentifierList === undefined) {
       throw new Error(
-        `No handler found for command ${command.constructor.name}`,
+        `No handler found for message ${message.constructor.name}`,
       );
     }
 
-    for (const serviceIdentifier of serviceIdentifierList) {
-      const resolved: unknown =
-        await this.#container.getAsync(serviceIdentifier);
+    const results: PromiseSettledResult<void>[] = await Promise.allSettled(
+      serviceIdentifierList.map(
+        async (serviceIdentifier: ServiceIdentifier): Promise<void> =>
+          this.#runHandler(container, serviceIdentifier, message),
+      ),
+    );
 
-      if (!isCqrsHandler(resolved)) {
-        throw new Error(
-          `Handler for command ${command.constructor.name} does not implement handle`,
-        );
-      }
+    const errors: unknown[] = results
+      .filter(
+        (result: PromiseSettledResult<void>): result is PromiseRejectedResult =>
+          result.status === 'rejected',
+      )
+      .map((result: PromiseRejectedResult): unknown => result.reason);
 
-      await this.#awaitHandler(resolved, command);
+    if (errors.length === 1) {
+      throw errors[0];
+    }
+
+    if (errors.length > 1) {
+      throw new AggregateError(
+        errors,
+        `${String(errors.length)} handlers failed for message ${message.constructor.name}`,
+      );
     }
   }
 
-  async #awaitHandler(handler: CqrsHandler, command: object): Promise<void> {
-    const execution: unknown = handler.handle(command);
+  async #awaitHandler(handler: CqrsHandler, message: object): Promise<void> {
+    const execution: unknown = handler.handle(message);
 
     if (isPromise(execution)) {
       await execution;
     }
   }
 
-  #registerHandler(config: CommandHandlerConfig): void {
+  #registerHandler(config: HandlerConfig): void {
     const serviceIdentifier: ServiceIdentifier = readServiceIdentifier(
       config.serviceIdentifier ?? config.handler,
     );
 
-    this.#commandHandlerRouter.register({
-      identifier: config.command.identifier,
+    this.#messageHandlerRouter.register({
+      identifier: config.message.identifier,
       serviceIdentifier,
-      type: config.command.type,
+      type: config.message.type,
     });
+  }
+
+  async #runHandler(
+    container: Container,
+    serviceIdentifier: ServiceIdentifier,
+    message: object,
+  ): Promise<void> {
+    const resolved: unknown = await container.getAsync(serviceIdentifier);
+
+    if (!isCqrsHandler(resolved)) {
+      throw new Error(
+        `Handler for message ${message.constructor.name} does not implement handle`,
+      );
+    }
+
+    await this.#awaitHandler(resolved, message);
   }
 }

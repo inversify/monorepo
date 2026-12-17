@@ -5,13 +5,16 @@ import 'reflect-metadata/lite';
 import { type ServiceIdentifier } from 'inversify';
 
 import { Command } from '../decorators/Command.js';
-import { CommandHandlerRouter } from './CommandHandlerRouter.js';
+import { Event } from '../decorators/Event.js';
+import { MessageHandlerRouter } from './MessageHandlerRouter.js';
 
 class ReserveStock {}
 
 class ReleaseStock {}
 
-describe(CommandHandlerRouter, () => {
+class StockReserved {}
+
+describe(MessageHandlerRouter, () => {
   describe('.getRegisteredTypes', () => {
     describe('having handlers for two commands', () => {
       describe('when called', () => {
@@ -19,7 +22,7 @@ describe(CommandHandlerRouter, () => {
         let result: Function[];
 
         beforeAll(() => {
-          const router: CommandHandlerRouter = new CommandHandlerRouter();
+          const router: MessageHandlerRouter = new MessageHandlerRouter();
 
           router.register({
             identifier: 'stock.reserve',
@@ -58,7 +61,7 @@ describe(CommandHandlerRouter, () => {
           firstServiceIdentifierFixture = Symbol('reserve');
           secondServiceIdentifierFixture = Symbol('reserve-audit');
 
-          const router: CommandHandlerRouter = new CommandHandlerRouter();
+          const router: MessageHandlerRouter = new MessageHandlerRouter();
 
           router.register({
             identifier: 'stock.reserve',
@@ -94,7 +97,7 @@ describe(CommandHandlerRouter, () => {
           firstServiceIdentifierFixture = Symbol('reserve');
           secondServiceIdentifierFixture = Symbol('release');
 
-          const router: CommandHandlerRouter = new CommandHandlerRouter();
+          const router: MessageHandlerRouter = new MessageHandlerRouter();
 
           router.register({
             identifier: 'stock.change',
@@ -140,7 +143,7 @@ describe(CommandHandlerRouter, () => {
           })
           class PhantomReserveStock {}
 
-          const router: CommandHandlerRouter = new CommandHandlerRouter();
+          const router: MessageHandlerRouter = new MessageHandlerRouter();
 
           router.register({
             identifier: 'stock.reserve',
@@ -178,11 +181,106 @@ describe(CommandHandlerRouter, () => {
       });
     });
 
+    describe('having a handler registered for an event identifier', () => {
+      describe('when called, and the event type is not registered and has that identifier', () => {
+        let phantomResult: ServiceIdentifier[] | undefined;
+        let registeredResult: ServiceIdentifier[] | undefined;
+        let serviceIdentifierFixture: ServiceIdentifier;
+
+        beforeAll(() => {
+          serviceIdentifierFixture = Symbol('reserved');
+
+          @Event({
+            identifier: 'stock.reserved',
+          })
+          class PhantomStockReserved {}
+
+          const router: MessageHandlerRouter = new MessageHandlerRouter();
+
+          router.register({
+            identifier: 'stock.reserved',
+            serviceIdentifier: serviceIdentifierFixture,
+            type: StockReserved,
+          });
+
+          phantomResult = router.route(new PhantomStockReserved());
+          registeredResult = router.route(new StockReserved());
+        });
+
+        it('should return the handler list of the event', () => {
+          expect(phantomResult).toBe(registeredResult);
+          expect(phantomResult).toStrictEqual([serviceIdentifierFixture]);
+        });
+      });
+    });
+
+    describe('having a handler registered for a message with command and event metadata', () => {
+      describe('when called, and the message has command and event identifiers', () => {
+        let result: ServiceIdentifier[] | undefined;
+        let serviceIdentifierFixture: ServiceIdentifier;
+
+        beforeAll(() => {
+          serviceIdentifierFixture = Symbol('reserve');
+
+          @Command({
+            identifier: 'stock.reserve',
+          })
+          @Event({
+            identifier: 'stock.reserved',
+          })
+          class AmbiguousStock {}
+
+          const router: MessageHandlerRouter = new MessageHandlerRouter();
+
+          router.register({
+            identifier: 'stock.reserve',
+            serviceIdentifier: serviceIdentifierFixture,
+            type: ReserveStock,
+          });
+
+          result = router.route(new AmbiguousStock());
+        });
+
+        it('should route by the command identifier', () => {
+          expect(result).toStrictEqual([serviceIdentifierFixture]);
+        });
+      });
+
+      describe('when called, and the message has an empty command identifier and an event identifier', () => {
+        let result: ServiceIdentifier[] | undefined;
+        let serviceIdentifierFixture: ServiceIdentifier;
+
+        beforeAll(() => {
+          serviceIdentifierFixture = Symbol('reserved');
+
+          @Command({})
+          @Event({
+            identifier: 'stock.reserved',
+          })
+          class EventLikeStock {}
+
+          const router: MessageHandlerRouter = new MessageHandlerRouter();
+
+          router.register({
+            identifier: 'stock.reserved',
+            serviceIdentifier: serviceIdentifierFixture,
+            type: StockReserved,
+          });
+
+          result = router.route(new EventLikeStock());
+        });
+
+        it('should route by the event identifier', () => {
+          expect(result).toStrictEqual([serviceIdentifierFixture]);
+        });
+      });
+    });
+
     describe('when called, and no handler is registered for the command', () => {
       let result: ServiceIdentifier[] | undefined;
 
       beforeAll(() => {
-        result = new CommandHandlerRouter().route(new ReserveStock());
+        result = new MessageHandlerRouter().route(new ReserveStock());
       });
 
       it('should return undefined', () => {
@@ -199,7 +297,7 @@ describe(CommandHandlerRouter, () => {
         })
         class UnknownStock {}
 
-        const router: CommandHandlerRouter = new CommandHandlerRouter();
+        const router: MessageHandlerRouter = new MessageHandlerRouter();
 
         router.register({
           identifier: 'stock.release',

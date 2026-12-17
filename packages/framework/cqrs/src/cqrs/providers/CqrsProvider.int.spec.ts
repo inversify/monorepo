@@ -1,7 +1,16 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  type MockInstance,
+  vitest,
+} from 'vitest';
 
 import 'reflect-metadata/lite';
 
+import { ConsoleLogger } from '@inversifyjs/logger';
 import { Container } from 'inversify';
 
 import { commandHandlerMetadataReflectKey } from '../../reflectMetadata/data/commandHandlerMetadataReflectKey.js';
@@ -34,8 +43,9 @@ const stockReserved: {
 };
 
 async function waitForEventHandlers(): Promise<void> {
-  await Promise.resolve();
-  await Promise.resolve();
+  await new Promise<void>((resolve: () => void): void => {
+    setImmediate(resolve);
+  });
 }
 
 @Command({
@@ -364,9 +374,14 @@ describe(CqrsProvider, () => {
         });
 
         describe('when called, and no handler is registered for the event', () => {
+          let consoleLoggerErrorSpy: MockInstance;
           let errorFixture: unknown;
 
           beforeAll(() => {
+            consoleLoggerErrorSpy = vitest
+              .spyOn(ConsoleLogger.prototype, 'error')
+              .mockImplementation(() => undefined);
+
             try {
               provider.getEventBus().send(new StockUnknown());
             } catch (error: unknown) {
@@ -374,10 +389,17 @@ describe(CqrsProvider, () => {
             }
           });
 
-          it('should throw an Error', () => {
-            expect(errorFixture).toBeInstanceOf(Error);
-            expect((errorFixture as Error).message).toBe(
-              'No handler found for event StockUnknown',
+          afterAll(() => {
+            consoleLoggerErrorSpy.mockRestore();
+          });
+
+          it('should not throw', () => {
+            expect(errorFixture).toBeUndefined();
+          });
+
+          it('should log the missing route', () => {
+            expect(consoleLoggerErrorSpy).toHaveBeenCalledExactlyOnceWith(
+              'No transport provider found for event StockUnknown',
             );
           });
         });

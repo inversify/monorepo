@@ -6,7 +6,7 @@ import {
 } from '@inversifyjs/framework-cqrs';
 
 import {
-  type Amqp1Dot0CommandHandler,
+  type Amqp1Dot0MessageHandler,
   type Amqp1Dot0ConnectionConfig,
   type Amqp1Dot0HandlerErrorOutcome,
   type Amqp1Dot0JsonSerializer,
@@ -46,6 +46,6 @@ describe('v1Dot0 entry point', () => {
     expectTypeOf<Amqp1Dot0HandlerErrorOutcome>().toEqualTypeOf<
       'modified' | 'reject' | 'release'
     >();
-    expectTypeOf<Amqp1Dot0CommandHandler>().toHaveProperty('deserialize');
+    expectTypeOf<Amqp1Dot0MessageHandler>().toHaveProperty('deserialize');
   });
 });

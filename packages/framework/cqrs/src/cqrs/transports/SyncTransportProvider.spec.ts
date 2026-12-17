@@ -5,8 +5,8 @@ import 'reflect-metadata/lite';
 import { Container, type ServiceIdentifier } from 'inversify';
 
 import { Command } from '../decorators/Command.js';
-import { type CommandHandlerConfig } from '../models/CommandHandlerConfig.js';
 import { type CqrsCommandHandler } from '../models/CqrsCommandHandler.js';
+import { type HandlerConfig } from '../models/HandlerConfig.js';
 import {
   SyncTransportProvider,
   syncTransportIdentifier,
@@ -36,20 +36,20 @@ class UnusedHandler implements CqrsCommandHandler<ReserveStock> {
   }
 }
 
-function buildCommandHandlerConfig(input: {
-  commandIdentifier: string | symbol | undefined;
-  // oxlint-disable-next-line typescript/no-unsafe-function-type
-  commandType: Function;
+function buildHandlerConfig(input: {
   // oxlint-disable-next-line typescript/no-unsafe-function-type
   handler: Function;
+  messageIdentifier: string | symbol | undefined;
+  // oxlint-disable-next-line typescript/no-unsafe-function-type
+  messageType: Function;
   serviceIdentifier: ServiceIdentifier | undefined;
-}): CommandHandlerConfig {
+}): HandlerConfig {
   return {
-    command: {
-      identifier: input.commandIdentifier,
-      type: input.commandType,
-    },
     handler: input.handler,
+    message: {
+      identifier: input.messageIdentifier,
+      type: input.messageType,
+    },
     serviceIdentifier: input.serviceIdentifier,
     transport: {
       identifier: syncTransportIdentifier,
@@ -75,12 +75,11 @@ describe(SyncTransportProvider, () => {
   describe('.getConfigList', () => {
     describe('having no initialized handlers', () => {
       describe('when called', () => {
-        let result: Iterable<CommandHandlerConfig['command']['type']>;
+        let result: Iterable<HandlerConfig['message']['type']>;
 
         beforeAll(() => {
           result = Array.from(new SyncTransportProvider().getConfigList()).map(
-            (config: { type: CommandHandlerConfig['command']['type'] }) =>
-              config.type,
+            (config: { type: HandlerConfig['message']['type'] }) => config.type,
           );
         });
 
@@ -98,16 +97,16 @@ describe(SyncTransportProvider, () => {
           transportProvider = new SyncTransportProvider();
 
           await transportProvider.initialize(new Container(), [
-            buildCommandHandlerConfig({
-              commandIdentifier: 'stock.reserve',
-              commandType: ReserveStock,
+            buildHandlerConfig({
               handler: ReserveStockHandler,
+              messageIdentifier: 'stock.reserve',
+              messageType: ReserveStock,
               serviceIdentifier: undefined,
             }),
-            buildCommandHandlerConfig({
-              commandIdentifier: 'stock.release',
-              commandType: ReleaseStock,
+            buildHandlerConfig({
               handler: ReserveStockHandler,
+              messageIdentifier: 'stock.release',
+              messageType: ReleaseStock,
               serviceIdentifier: undefined,
             }),
           ]);
@@ -136,16 +135,16 @@ describe(SyncTransportProvider, () => {
           transportProvider = new SyncTransportProvider();
 
           await transportProvider.initialize(new Container(), [
-            buildCommandHandlerConfig({
-              commandIdentifier: 'stock.reserve',
-              commandType: ReserveStock,
+            buildHandlerConfig({
               handler: ReserveStockHandler,
+              messageIdentifier: 'stock.reserve',
+              messageType: ReserveStock,
               serviceIdentifier: undefined,
             }),
-            buildCommandHandlerConfig({
-              commandIdentifier: 'stock.reserve',
-              commandType: ReserveStock,
+            buildHandlerConfig({
               handler: UnusedHandler,
+              messageIdentifier: 'stock.reserve',
+              messageType: ReserveStock,
               serviceIdentifier: Symbol('reserve-stock-audit'),
             }),
           ]);
@@ -172,20 +171,20 @@ describe(SyncTransportProvider, () => {
         transportProvider = new SyncTransportProvider();
 
         await transportProvider.initialize(new Container(), [
-          buildCommandHandlerConfig({
-            commandIdentifier: 'stock.reserve',
-            commandType: ReserveStock,
+          buildHandlerConfig({
             handler: ReserveStockHandler,
+            messageIdentifier: 'stock.reserve',
+            messageType: ReserveStock,
             serviceIdentifier: undefined,
           }),
         ]);
 
         try {
           await transportProvider.initialize(new Container(), [
-            buildCommandHandlerConfig({
-              commandIdentifier: 'stock.release',
-              commandType: ReleaseStock,
+            buildHandlerConfig({
               handler: ReserveStockHandler,
+              messageIdentifier: 'stock.release',
+              messageType: ReleaseStock,
               serviceIdentifier: undefined,
             }),
           ]);
@@ -231,10 +230,10 @@ describe(SyncTransportProvider, () => {
             .toConstantValue(new RecordingHandler());
 
           await new SyncTransportProvider().initialize(container, [
-            buildCommandHandlerConfig({
-              commandIdentifier: undefined,
-              commandType: ReserveStock,
+            buildHandlerConfig({
               handler: RecordingHandler,
+              messageIdentifier: undefined,
+              messageType: ReserveStock,
               serviceIdentifier: undefined,
             }),
           ]);
@@ -264,10 +263,10 @@ describe(SyncTransportProvider, () => {
           new SyncTransportProvider();
 
         await transportProvider.initialize(container, [
-          buildCommandHandlerConfig({
-            commandIdentifier: 'stock.reserve',
-            commandType: ReserveStock,
+          buildHandlerConfig({
             handler: ReserveStockHandler,
+            messageIdentifier: 'stock.reserve',
+            messageType: ReserveStock,
             serviceIdentifier: undefined,
           }),
         ]);
@@ -301,10 +300,10 @@ describe(SyncTransportProvider, () => {
           new SyncTransportProvider();
 
         await transportProvider.initialize(container, [
-          buildCommandHandlerConfig({
-            commandIdentifier: 'stock.reserve',
-            commandType: ReserveStock,
+          buildHandlerConfig({
             handler: UnusedHandler,
+            messageIdentifier: 'stock.reserve',
+            messageType: ReserveStock,
             serviceIdentifier: serviceIdentifierFixture,
           }),
         ]);
@@ -361,16 +360,16 @@ describe(SyncTransportProvider, () => {
           transportProvider = new SyncTransportProvider();
 
           await transportProvider.initialize(container, [
-            buildCommandHandlerConfig({
-              commandIdentifier: 'stock.reserve',
-              commandType: ReserveStock,
+            buildHandlerConfig({
               handler: FirstHandler,
+              messageIdentifier: 'stock.reserve',
+              messageType: ReserveStock,
               serviceIdentifier: undefined,
             }),
-            buildCommandHandlerConfig({
-              commandIdentifier: 'stock.reserve',
-              commandType: ReserveStock,
+            buildHandlerConfig({
               handler: SecondHandler,
+              messageIdentifier: 'stock.reserve',
+              messageType: ReserveStock,
               serviceIdentifier: undefined,
             }),
           ]);
@@ -441,10 +440,10 @@ describe(SyncTransportProvider, () => {
           new SyncTransportProvider();
 
         await transportProvider.initialize(container, [
-          buildCommandHandlerConfig({
-            commandIdentifier: 'stock.reserve',
-            commandType: ReserveStock,
+          buildHandlerConfig({
             handler: AsyncReserveStockHandler,
+            messageIdentifier: 'stock.reserve',
+            messageType: ReserveStock,
             serviceIdentifier: undefined,
           }),
         ]);
@@ -514,16 +513,16 @@ describe(SyncTransportProvider, () => {
           new SyncTransportProvider();
 
         await transportProvider.initialize(container, [
-          buildCommandHandlerConfig({
-            commandIdentifier: 'stock.reserve',
-            commandType: ReserveStock,
+          buildHandlerConfig({
             handler: FirstHandler,
+            messageIdentifier: 'stock.reserve',
+            messageType: ReserveStock,
             serviceIdentifier: undefined,
           }),
-          buildCommandHandlerConfig({
-            commandIdentifier: 'stock.reserve',
-            commandType: ReserveStock,
+          buildHandlerConfig({
             handler: SecondHandler,
+            messageIdentifier: 'stock.reserve',
+            messageType: ReserveStock,
             serviceIdentifier: undefined,
           }),
         ]);
@@ -534,18 +533,21 @@ describe(SyncTransportProvider, () => {
         );
 
         await firstWaiting;
+        await new Promise<void>((resolve: () => void): void => {
+          setImmediate(resolve);
+        });
         eventsFixture.push('before-release');
         releaseFirst();
         await sent;
         eventsFixture.push('after-send');
       });
 
-      it('should await each handler before the next one', () => {
+      it('should run every handler without waiting for the previous one', () => {
         expect(eventsFixture).toStrictEqual([
           'first-start',
+          'second',
           'before-release',
           'first-end',
-          'second',
           'after-send',
         ]);
       });
@@ -581,10 +583,10 @@ describe(SyncTransportProvider, () => {
           new SyncTransportProvider();
 
         await transportProvider.initialize(new Container(), [
-          buildCommandHandlerConfig({
-            commandIdentifier: 'stock.release',
-            commandType: ReleaseStock,
+          buildHandlerConfig({
             handler: ReserveStockHandler,
+            messageIdentifier: 'stock.release',
+            messageType: ReleaseStock,
             serviceIdentifier: undefined,
           }),
         ]);
@@ -599,7 +601,7 @@ describe(SyncTransportProvider, () => {
       it('should throw an Error', () => {
         expect(errorFixture).toBeInstanceOf(Error);
         expect((errorFixture as Error).message).toBe(
-          'No handler found for command ReserveStock',
+          'No handler found for message ReserveStock',
         );
       });
     });
@@ -617,10 +619,10 @@ describe(SyncTransportProvider, () => {
         transportProvider = new SyncTransportProvider();
 
         await transportProvider.initialize(new Container(), [
-          buildCommandHandlerConfig({
-            commandIdentifier: 'stock.release',
-            commandType: ReleaseStock,
+          buildHandlerConfig({
             handler: ReserveStockHandler,
+            messageIdentifier: 'stock.release',
+            messageType: ReleaseStock,
             serviceIdentifier: undefined,
           }),
         ]);
@@ -635,7 +637,7 @@ describe(SyncTransportProvider, () => {
       it('should throw an Error', () => {
         expect(errorFixture).toBeInstanceOf(Error);
         expect((errorFixture as Error).message).toBe(
-          'No handler found for command UnmappedReserveStock',
+          'No handler found for message UnmappedReserveStock',
         );
       });
 
@@ -677,16 +679,16 @@ describe(SyncTransportProvider, () => {
           new SyncTransportProvider();
 
         await transportProvider.initialize(container, [
-          buildCommandHandlerConfig({
-            commandIdentifier: 'stock.reserve',
-            commandType: ReserveStock,
+          buildHandlerConfig({
             handler: ThrowingHandler,
+            messageIdentifier: 'stock.reserve',
+            messageType: ReserveStock,
             serviceIdentifier: undefined,
           }),
-          buildCommandHandlerConfig({
-            commandIdentifier: 'stock.reserve',
-            commandType: ReserveStock,
+          buildHandlerConfig({
             handler: SecondHandler,
+            messageIdentifier: 'stock.reserve',
+            messageType: ReserveStock,
             serviceIdentifier: undefined,
           }),
         ]);
@@ -703,8 +705,8 @@ describe(SyncTransportProvider, () => {
         expect((errorFixture as Error).message).toBe('handler failed');
       });
 
-      it('should not execute the next handler', () => {
-        expect(secondExecuted).toBe(false);
+      it('should execute the next handler', () => {
+        expect(secondExecuted).toBe(true);
       });
     });
 
@@ -738,16 +740,16 @@ describe(SyncTransportProvider, () => {
           new SyncTransportProvider();
 
         await transportProvider.initialize(container, [
-          buildCommandHandlerConfig({
-            commandIdentifier: 'stock.reserve',
-            commandType: ReserveStock,
+          buildHandlerConfig({
             handler: RejectingHandler,
+            messageIdentifier: 'stock.reserve',
+            messageType: ReserveStock,
             serviceIdentifier: undefined,
           }),
-          buildCommandHandlerConfig({
-            commandIdentifier: 'stock.reserve',
-            commandType: ReserveStock,
+          buildHandlerConfig({
             handler: SecondHandler,
+            messageIdentifier: 'stock.reserve',
+            messageType: ReserveStock,
             serviceIdentifier: undefined,
           }),
         ]);
@@ -764,8 +766,108 @@ describe(SyncTransportProvider, () => {
         expect((errorFixture as Error).message).toBe('handler failed');
       });
 
-      it('should not execute the next handler', () => {
-        expect(secondExecuted).toBe(false);
+      it('should execute the next handler', () => {
+        expect(secondExecuted).toBe(true);
+      });
+    });
+
+    describe('when called, and two handlers fail', () => {
+      let errorFixture: unknown;
+      let firstErrorFixture: Error;
+      let secondErrorFixture: Error;
+
+      beforeAll(async () => {
+        firstErrorFixture = new Error('first failed');
+        secondErrorFixture = new Error('second failed');
+
+        class FirstHandler implements CqrsCommandHandler<ReserveStock> {
+          public handle(): void {
+            throw firstErrorFixture;
+          }
+        }
+
+        class SecondHandler implements CqrsCommandHandler<ReserveStock> {
+          public async handle(): Promise<void> {
+            await Promise.reject(secondErrorFixture);
+          }
+        }
+
+        const container: Container = new Container();
+
+        container.bind(FirstHandler).toConstantValue(new FirstHandler());
+        container.bind(SecondHandler).toConstantValue(new SecondHandler());
+
+        const transportProvider: SyncTransportProvider =
+          new SyncTransportProvider();
+
+        await transportProvider.initialize(container, [
+          buildHandlerConfig({
+            handler: FirstHandler,
+            messageIdentifier: 'stock.reserve',
+            messageType: ReserveStock,
+            serviceIdentifier: undefined,
+          }),
+          buildHandlerConfig({
+            handler: SecondHandler,
+            messageIdentifier: 'stock.reserve',
+            messageType: ReserveStock,
+            serviceIdentifier: undefined,
+          }),
+        ]);
+
+        try {
+          await transportProvider.send(new ReserveStock('sku-1'), undefined);
+        } catch (error: unknown) {
+          errorFixture = error;
+        }
+      });
+
+      it('should throw an AggregateError with both handler errors', () => {
+        expect(errorFixture).toBeInstanceOf(AggregateError);
+        expect((errorFixture as AggregateError).message).toBe(
+          '2 handlers failed for message ReserveStock',
+        );
+        expect((errorFixture as AggregateError).errors).toStrictEqual([
+          firstErrorFixture,
+          secondErrorFixture,
+        ]);
+      });
+    });
+
+    describe('when called, and the resolved handler does not implement handle', () => {
+      let errorFixture: unknown;
+
+      beforeAll(async () => {
+        class NotAHandler {}
+
+        const container: Container = new Container();
+
+        container.bind(NotAHandler).toConstantValue(new NotAHandler());
+
+        const transportProvider: SyncTransportProvider =
+          new SyncTransportProvider();
+
+        await transportProvider.initialize(container, [
+          buildHandlerConfig({
+            handler: NotAHandler,
+            messageIdentifier: undefined,
+            messageType: ReserveStock,
+            serviceIdentifier: undefined,
+          }),
+        ]);
+
+        try {
+          await transportProvider.send(new ReserveStock('sku-1'), undefined);
+        } catch (error: unknown) {
+          errorFixture = error;
+        }
+      });
+
+      it('should throw an Error', () => {
+        expect(errorFixture).toBeInstanceOf(Error);
+        expect((errorFixture as Error).message).toBe(
+          'Handler for message ReserveStock does not implement handle',
+        );
       });
     });
   });

@@ -2,7 +2,7 @@ import '../types/rheaInternals.js';
 
 import { isPromise, stringifyServiceIdentifier } from '@inversifyjs/common';
 import {
-  type CommandHandlerConfig,
+  type HandlerConfig,
   type TransportProvider,
   type TransportProviderConfig,
 } from '@inversifyjs/framework-cqrs';
@@ -35,10 +35,10 @@ import { getAbortReason } from '../calculations/getAbortReason.js';
 import { isAmqp1Dot0TransportDeclaration } from '../calculations/isAmqp1Dot0TransportDeclaration.js';
 import { isNullTerminus } from '../calculations/isNullTerminus.js';
 import { amqp1Dot0TransportIdentifier } from '../data/amqp1Dot0TransportIdentifier.js';
-import { type Amqp1Dot0CommandHandler } from '../models/Amqp1Dot0CommandHandler.js';
 import { type Amqp1Dot0ConnectionConfig } from '../models/Amqp1Dot0ConnectionConfig.js';
 import { type Amqp1Dot0HandlerErrorOutcome } from '../models/Amqp1Dot0HandlerErrorOutcome.js';
 import { type Amqp1Dot0Message } from '../models/Amqp1Dot0Message.js';
+import { type Amqp1Dot0MessageHandler } from '../models/Amqp1Dot0MessageHandler.js';
 import { type Amqp1Dot0Serializer } from '../models/Amqp1Dot0Serializer.js';
 import { type Amqp1Dot0TransportParams } from '../models/Amqp1Dot0TransportParams.js';
 import { type Amqp1Dot0TransportProviderOptions } from '../models/Amqp1Dot0TransportProviderOptions.js';
@@ -116,9 +116,9 @@ interface SenderEntry {
   readonly sender: Sender;
 }
 
-function isAmqp1Dot0CommandHandler(
+function isAmqp1Dot0MessageHandler(
   value: unknown,
-): value is Amqp1Dot0CommandHandler {
+): value is Amqp1Dot0MessageHandler {
   return (
     typeof value === 'object' &&
     value !== null &&
@@ -238,7 +238,7 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
 
   public async initialize(
     container: Container,
-    configList: Iterable<CommandHandlerConfig>,
+    configList: Iterable<HandlerConfig>,
   ): Promise<void> {
     this.#throwIfClosed();
 
@@ -300,7 +300,7 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
   }
 
   public async send(
-    command: object,
+    message: object,
     params: Amqp1Dot0TransportParams,
   ): Promise<void> {
     this.#assertCanSend();
@@ -314,8 +314,8 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
     const serializer: Amqp1Dot0Serializer =
       entry.config.serializers?.get(params.address) ?? this.#serializer;
 
-    const message: RheaSendableMessage = buildRheaMessage(
-      serializer.serialize(command),
+    const rheaMessage: RheaSendableMessage = buildRheaMessage(
+      serializer.serialize(message),
     );
 
     if (this.#sendTimeout === undefined) {
@@ -323,7 +323,7 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
         entry,
         connection,
         params.address,
-        message,
+        rheaMessage,
         entry.signal,
       );
 
@@ -346,7 +346,7 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
         entry,
         connection,
         params.address,
-        message,
+        rheaMessage,
         AbortSignal.any([entry.signal, timeoutController.signal]),
       );
     } finally {
@@ -499,7 +499,7 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
   }
 
   #buildRoutes(
-    configList: Iterable<CommandHandlerConfig>,
+    configList: Iterable<HandlerConfig>,
   ): Map<ConnectionEntry, Map<string, ServiceIdentifier[]>> {
     const inboundRoutes: Map<
       ConnectionEntry,
@@ -507,15 +507,15 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
     > = new Map();
     const outboundRouteKeys: Set<string> = new Set();
     // oxlint-disable-next-line typescript/no-unsafe-function-type
-    const commandTypeIds: Map<Function, number> = new Map();
+    const messageTypeIds: Map<Function, number> = new Map();
     const connectionIds: Map<string | symbol, number> = new Map();
 
     for (const config of configList) {
-      const declaration: CommandHandlerConfig['transport'] = config.transport;
+      const declaration: HandlerConfig['transport'] = config.transport;
 
       if (!isAmqp1Dot0TransportDeclaration(declaration)) {
         throw new Error(
-          `Handler "${config.handler.name}" for command "${config.command.type.name}" is routed to the AMQP 1.0 transport without an AMQP 1.0 transport declaration`,
+          `Handler "${config.handler.name}" for message "${config.message.type.name}" is routed to the AMQP 1.0 transport without an AMQP 1.0 transport declaration`,
         );
       }
 
@@ -525,20 +525,20 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
 
       if (entry === undefined) {
         throw new Error(
-          `AMQP 1.0 connection "${String(declaration.connectionIdentifier)}" is not registered (declared by handler "${config.handler.name}" for command "${config.command.type.name}")`,
+          `AMQP 1.0 connection "${String(declaration.connectionIdentifier)}" is not registered (declared by handler "${config.handler.name}" for message "${config.message.type.name}")`,
         );
       }
 
-      const commandTypeId: number = this.#getOrSetId(
-        commandTypeIds,
-        config.command.type,
+      const messageTypeId: number = this.#getOrSetId(
+        messageTypeIds,
+        config.message.type,
       );
       const connectionId: number = this.#getOrSetId(
         connectionIds,
         declaration.connectionIdentifier,
       );
       const outboundRouteKey: string = JSON.stringify([
-        commandTypeId,
+        messageTypeId,
         connectionId,
         declaration.address,
       ]);
@@ -551,7 +551,7 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
             address: declaration.address,
             connectionIdentifier: declaration.connectionIdentifier,
           },
-          type: config.command.type,
+          type: config.message.type,
         });
       }
 
@@ -561,7 +561,7 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
 
         if (!isServiceIdentifier(serviceIdentifier)) {
           throw new Error(
-            `Handler "${config.handler.name}" for command "${config.command.type.name}" is not a service identifier`,
+            `Handler "${config.handler.name}" for message "${config.message.type.name}" is not a service identifier`,
           );
         }
 
@@ -1427,28 +1427,28 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
   ): Promise<boolean> {
     const resolved: unknown = await container.getAsync(serviceIdentifier);
 
-    if (!isAmqp1Dot0CommandHandler(resolved)) {
+    if (!isAmqp1Dot0MessageHandler(resolved)) {
       throw new Error(
-        `Handler "${stringifyServiceIdentifier(serviceIdentifier)}" must implement Amqp1Dot0CommandHandler (deserialize and handle) to receive AMQP 1.0 messages`,
+        `Handler "${stringifyServiceIdentifier(serviceIdentifier)}" must implement Amqp1Dot0MessageHandler (deserialize and handle) to receive AMQP 1.0 messages`,
       );
     }
 
-    const handler: Amqp1Dot0CommandHandler = resolved;
+    const handler: Amqp1Dot0MessageHandler = resolved;
 
     const deserialization: Promise<object | undefined> | object | undefined =
       handler.deserialize(message);
 
-    const command: object | undefined = isPromise<object | undefined>(
+    const deserialized: object | undefined = isPromise<object | undefined>(
       deserialization,
     )
       ? await deserialization
       : deserialization;
 
-    if (command === undefined) {
+    if (deserialized === undefined) {
       return false;
     }
 
-    const execution: Promise<void> | void = handler.handle(command);
+    const execution: Promise<void> | void = handler.handle(deserialized);
 
     if (isPromise(execution)) {
       await execution;

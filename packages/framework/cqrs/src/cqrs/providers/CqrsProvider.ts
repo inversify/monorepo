@@ -12,33 +12,53 @@ import { queryMetadataReflectKey } from '../../reflectMetadata/data/queryMetadat
 import { isCqrsHandler } from '../calculations/isCqrsHandler.js';
 import { readServiceIdentifier } from '../calculations/readServiceIdentifier.js';
 import { type CommandBus } from '../models/CommandBus.js';
-import { type CommandHandlerConfig } from '../models/CommandHandlerConfig.js';
 import { type CommandHandlerMetadata } from '../models/CommandHandlerMetadata.js';
 import { type CommandMetadata } from '../models/CommandMetadata.js';
 import { type CqrsProviderOptions } from '../models/CqrsProviderOptions.js';
 import { type EventBus } from '../models/EventBus.js';
 import { type EventHandlerMetadata } from '../models/EventHandlerMetadata.js';
 import { type EventMetadata } from '../models/EventMetadata.js';
+import { type HandlerConfig } from '../models/HandlerConfig.js';
 import { type QueryBus } from '../models/QueryBus.js';
 import { type QueryHandlerMetadata } from '../models/QueryHandlerMetadata.js';
 import { type QueryMetadata } from '../models/QueryMetadata.js';
+import { type TransportDeclaration } from '../models/TransportDeclaration.js';
 import { type TransportProvider } from '../models/TransportProvider.js';
-import { EventHandlerRouter } from '../routers/EventHandlerRouter.js';
 import { QueryHandlerRouter } from '../routers/QueryHandlerRouter.js';
 import {
   SyncTransportProvider,
   syncTransportIdentifier,
 } from '../transports/SyncTransportProvider.js';
 
+// oxlint-disable-next-line typescript/no-unsafe-function-type
+type MessageType = Function;
+
+// oxlint-disable-next-line typescript/no-explicit-any
+type TransportAndParams = [TransportProvider<any>, unknown];
+
+type MessageKind = 'command' | 'event';
+
+interface MessageHandlerEntry {
+  readonly handler: MessageType;
+  readonly message: MessageType;
+  readonly serviceIdentifier: ServiceIdentifier | undefined;
+  readonly transports: Iterable<TransportDeclaration>;
+}
+
+/**
+ * Where messages of one kind (commands or events) are sent.
+ */
+interface MessageRoutes {
+  readonly identifierToType: Map<string | symbol, MessageType>;
+  readonly metadataReflectKey: string | symbol;
+  readonly typeToTransportAndParams: Map<MessageType, TransportAndParams[]>;
+}
+
 export class CqrsProvider {
   #commandBus: CommandBus | undefined;
-  readonly #commandIdentifierToCommandMap: Map<
-    string | symbol,
-    // oxlint-disable-next-line typescript/no-unsafe-function-type
-    Function
-  >;
+  readonly #commandRoutes: MessageRoutes;
   #eventBus: EventBus | undefined;
-  readonly #eventHandlerRouter: EventHandlerRouter;
+  readonly #eventRoutes: MessageRoutes;
   readonly #logger: Logger | undefined;
   #queryBus: QueryBus | undefined;
   readonly #queryHandlerRouter: QueryHandlerRouter;
@@ -52,9 +72,9 @@ export class CqrsProvider {
     options: CqrsProviderOptions = {},
   ) {
     this.#commandBus = undefined;
-    this.#commandIdentifierToCommandMap = new Map();
+    this.#commandRoutes = this.#buildEmptyRoutes(commandMetadataReflectKey);
     this.#eventBus = undefined;
-    this.#eventHandlerRouter = new EventHandlerRouter();
+    this.#eventRoutes = this.#buildEmptyRoutes(eventMetadataReflectKey);
     this.#logger = this.#buildLogger(options);
     this.#queryBus = undefined;
     this.#queryHandlerRouter = new QueryHandlerRouter();
@@ -112,106 +132,138 @@ export class CqrsProvider {
       throw new Error('Cannot provide CQRS more than once');
     }
 
-    await this.#configureTransportProviders(
+    const transportIdentifierToHandlerConfigsMap: Map<
+      string | symbol,
+      HandlerConfig[]
+    > = this.#buildTransportIdentifierToHandlerConfigsMap();
+
+    await this.#initializeTransportProviders(
       container,
-      this.#transportProviders,
+      transportIdentifierToHandlerConfigsMap,
     );
 
-    const commandToTransportAndParamsMap: Map<
-      // oxlint-disable-next-line typescript/no-unsafe-function-type
-      Function,
-      // oxlint-disable-next-line typescript/no-explicit-any
-      [TransportProvider<any>, unknown][]
-    > = this.#buildCommandToTransportAndParamsMap(this.#transportProviders);
+    this.#fillTransportRoutes();
     this.#registerQueryHandlers();
-    this.#registerEventHandlers();
-    this.#commandBus = this.#buildCommandBus(commandToTransportAndParamsMap);
-    this.#eventBus = this.#buildEventBus(container);
+    this.#commandBus = this.#buildCommandBus();
+    this.#eventBus = this.#buildEventBus();
     this.#queryBus = this.#buildQueryBus(container);
 
     this.#provided = true;
   }
 
-  #buildCommandBus(
-    commandToTransportAndParamsMap: Map<
-      // oxlint-disable-next-line typescript/no-unsafe-function-type
-      Function,
-      // oxlint-disable-next-line typescript/no-explicit-any
-      [TransportProvider<any>, unknown][]
+  #addHandlerConfigs(
+    transportIdentifierToHandlerConfigsMap: Map<
+      string | symbol,
+      HandlerConfig[]
     >,
-  ): CommandBus {
-    return {
-      send: async (command) => {
-        const transportAndParams: // oxlint-disable-next-line typescript/no-explicit-any
-          [TransportProvider<any>, unknown][] | undefined =
-          this.#getTransportAndParams(command, commandToTransportAndParamsMap);
+    kind: MessageKind,
+    entry: MessageHandlerEntry,
+  ): void {
+    const routes: MessageRoutes = this.#getRoutes(kind);
+    const otherKind: MessageKind = kind === 'command' ? 'event' : 'command';
+    const otherRoutes: MessageRoutes = this.#getRoutes(otherKind);
 
-        if (transportAndParams === undefined) {
+    const identifier: string | symbol | undefined = getOwnReflectMetadata<
+      CommandMetadata | EventMetadata
+    >(entry.message, routes.metadataReflectKey)?.identifier;
+
+    if (otherRoutes.typeToTransportAndParams.has(entry.message)) {
+      throw new Error(
+        `"${entry.message.name}" cannot be handled both as a command and as an event`,
+      );
+    }
+
+    if (identifier !== undefined) {
+      if (otherRoutes.identifierToType.has(identifier)) {
+        throw new Error(
+          `Identifier "${String(identifier)}" cannot be used both by a command and by an event`,
+        );
+      }
+
+      if (!routes.identifierToType.has(identifier)) {
+        routes.identifierToType.set(identifier, entry.message);
+      }
+    }
+
+    if (!routes.typeToTransportAndParams.has(entry.message)) {
+      routes.typeToTransportAndParams.set(entry.message, []);
+    }
+
+    for (const transport of entry.transports) {
+      let handlerConfigs: HandlerConfig[] | undefined =
+        transportIdentifierToHandlerConfigsMap.get(transport.identifier);
+
+      if (handlerConfigs === undefined) {
+        handlerConfigs = [];
+
+        transportIdentifierToHandlerConfigsMap.set(
+          transport.identifier,
+          handlerConfigs,
+        );
+      }
+
+      handlerConfigs.push({
+        handler: entry.handler,
+        message: {
+          identifier,
+          type: entry.message,
+        },
+        serviceIdentifier: entry.serviceIdentifier,
+        transport,
+      });
+    }
+  }
+
+  #buildCommandBus(): CommandBus {
+    return {
+      send: async (command: object): Promise<void> => {
+        const transportAndParamsList: TransportAndParams[] | undefined =
+          this.#getTransportAndParamsList(command, this.#commandRoutes);
+
+        if (transportAndParamsList === undefined) {
           throw new Error(
             `No transport provider found for command ${command.constructor.name}`,
           );
         }
 
         await Promise.all(
-          transportAndParams.map(async ([transportProvider, params]) => {
-            await transportProvider.send(command, params);
-          }),
+          transportAndParamsList.map(
+            async ([transportProvider, params]: TransportAndParams) => {
+              await transportProvider.send(command, params);
+            },
+          ),
         );
       },
     };
   }
 
-  #buildCommandToTransportAndParamsMap(
-    // oxlint-disable-next-line typescript/no-explicit-any
-    transportProviders: Iterable<TransportProvider<any>>,
-    // oxlint-disable-next-line typescript/no-explicit-any typescript/no-unsafe-function-type
-  ): Map<Function, [TransportProvider<any>, unknown][]> {
-    const commandToTransportAndParamsMap: Map<
-      // oxlint-disable-next-line typescript/no-unsafe-function-type
-      Function,
-      // oxlint-disable-next-line typescript/no-explicit-any
-      [TransportProvider<any>, unknown][]
-    > = new Map();
-
-    for (const transportProvider of transportProviders) {
-      for (const config of transportProvider.getConfigList()) {
-        let transportAndParams: // oxlint-disable-next-line typescript/no-explicit-any
-          [TransportProvider<any>, unknown][] | undefined =
-          commandToTransportAndParamsMap.get(config.type);
-
-        if (transportAndParams === undefined) {
-          transportAndParams = [];
-
-          commandToTransportAndParamsMap.set(config.type, transportAndParams);
-        }
-
-        transportAndParams.push([transportProvider, config.params]);
-      }
-    }
-
-    return commandToTransportAndParamsMap;
+  #buildEmptyRoutes(metadataReflectKey: string | symbol): MessageRoutes {
+    return {
+      identifierToType: new Map(),
+      metadataReflectKey,
+      typeToTransportAndParams: new Map(),
+    };
   }
 
-  #buildEventBus(container: Container): EventBus {
+  #buildEventBus(): EventBus {
     return {
       send: (event: object): void => {
-        const serviceIdentifierList: ServiceIdentifier[] | undefined =
-          this.#eventHandlerRouter.route(event);
+        const transportAndParamsList: TransportAndParams[] | undefined =
+          this.#getTransportAndParamsList(event, this.#eventRoutes);
 
-        if (serviceIdentifierList === undefined) {
-          throw new Error(
-            `No handler found for event ${event.constructor.name}`,
+        if (transportAndParamsList === undefined) {
+          this.#logEventError(
+            (): string =>
+              `No transport provider found for event ${event.constructor.name}`,
           );
+
+          return;
         }
 
-        for (const serviceIdentifier of serviceIdentifierList) {
-          // send() returns before handlers finish. A failure is logged so
-          // it cannot escape send() or cancel the other handlers.
-          this.#runEventHandler(container, serviceIdentifier, event).catch(
-            (error: unknown) => {
-              this.#reportEventHandlerFailure(event, error);
-            },
-          );
+        for (const [transportProvider, params] of transportAndParamsList) {
+          // send() returns before transports finish. A failure is logged so
+          // it cannot escape send() or cancel the other transports.
+          void this.#sendEvent(transportProvider, event, params);
         }
       },
     };
@@ -259,184 +311,63 @@ export class CqrsProvider {
     };
   }
 
-  #buildTransportProviderToCommandHandlerConfigMap(): Map<
+  #buildTransportIdentifierToHandlerConfigsMap(): Map<
     string | symbol,
-    CommandHandlerConfig[]
+    HandlerConfig[]
   > {
-    const map = new Map<string | symbol, CommandHandlerConfig[]>();
+    const transportIdentifierToHandlerConfigsMap: Map<
+      string | symbol,
+      HandlerConfig[]
+    > = new Map();
 
-    const commandHandlerMetadataList = getOwnReflectMetadata<
-      CommandHandlerMetadata[]
-    >(Reflect, commandHandlerMetadataReflectKey);
+    const commandHandlerMetadataList: CommandHandlerMetadata[] | undefined =
+      getOwnReflectMetadata<CommandHandlerMetadata[]>(
+        Reflect,
+        commandHandlerMetadataReflectKey,
+      );
 
-    if (commandHandlerMetadataList === undefined) {
-      return map;
-    }
-
-    for (const commandHandlerMetadata of commandHandlerMetadataList) {
-      for (const transport of commandHandlerMetadata.transports) {
-        let commandHandlerConfigs: CommandHandlerConfig[] | undefined = map.get(
-          transport.identifier,
-        );
-
-        if (commandHandlerConfigs === undefined) {
-          commandHandlerConfigs = [];
-
-          map.set(transport.identifier, commandHandlerConfigs);
-        }
-
-        const commandMetadata = getOwnReflectMetadata<CommandMetadata>(
-          commandHandlerMetadata.command,
-          commandMetadataReflectKey,
-        );
-
-        const commandIdentifier: string | symbol | undefined =
-          commandMetadata?.identifier;
-
-        if (
-          commandIdentifier !== undefined &&
-          !this.#commandIdentifierToCommandMap.has(commandIdentifier)
-        ) {
-          this.#commandIdentifierToCommandMap.set(
-            commandIdentifier,
-            commandHandlerMetadata.command,
-          );
-        }
-
-        commandHandlerConfigs.push({
-          command: {
-            identifier: commandIdentifier,
-            type: commandHandlerMetadata.command,
-          },
-          handler: commandHandlerMetadata.target,
-          serviceIdentifier: commandHandlerMetadata.serviceIdentifier,
-          transport,
-        });
-      }
-    }
-
-    return map;
-  }
-
-  #getTransportAndParams(
-    command: object,
-    commandToTransportAndParamsMap: Map<
-      // oxlint-disable-next-line typescript/no-unsafe-function-type
-      Function,
-      // oxlint-disable-next-line typescript/no-explicit-any
-      [TransportProvider<any>, unknown][]
-    >,
-    // oxlint-disable-next-line typescript/no-explicit-any
-  ): [TransportProvider<any>, unknown][] | undefined {
-    const transportAndParams: // oxlint-disable-next-line typescript/no-explicit-any
-      [TransportProvider<any>, unknown][] | undefined =
-      commandToTransportAndParamsMap.get(command.constructor);
-
-    if (transportAndParams !== undefined) {
-      return transportAndParams;
-    }
-
-    return this.#getTransportAndParamsByCommandIdentifier(
-      command,
-      commandToTransportAndParamsMap,
-    );
-  }
-
-  #getTransportAndParamsByCommandIdentifier(
-    command: object,
-    commandToTransportAndParamsMap: Map<
-      // oxlint-disable-next-line typescript/no-unsafe-function-type
-      Function,
-      // oxlint-disable-next-line typescript/no-explicit-any
-      [TransportProvider<any>, unknown][]
-    >,
-    // oxlint-disable-next-line typescript/no-explicit-any
-  ): [TransportProvider<any>, unknown][] | undefined {
-    const commandIdentifier: string | symbol | undefined =
-      getOwnReflectMetadata<CommandMetadata>(
-        command.constructor,
-        commandMetadataReflectKey,
-      )?.identifier;
-
-    if (commandIdentifier === undefined) {
-      return undefined;
-    }
-
-    // oxlint-disable-next-line typescript/no-unsafe-function-type
-    const mappedCommand: Function | undefined =
-      this.#commandIdentifierToCommandMap.get(commandIdentifier);
-
-    if (mappedCommand === undefined) {
-      return undefined;
-    }
-
-    const transportAndParams: // oxlint-disable-next-line typescript/no-explicit-any
-      [TransportProvider<any>, unknown][] | undefined =
-      commandToTransportAndParamsMap.get(mappedCommand);
-
-    if (transportAndParams === undefined) {
-      return undefined;
-    }
-
-    commandToTransportAndParamsMap.set(command.constructor, transportAndParams);
-
-    return transportAndParams;
-  }
-
-  async #configureTransportProviders(
-    container: Container,
-    // oxlint-disable-next-line typescript/no-explicit-any
-    transportProviders: Iterable<TransportProvider<any>>,
-  ): Promise<void> {
-    const transportProviderToCommandHandlerConfigMap =
-      this.#buildTransportProviderToCommandHandlerConfigMap();
-
-    await Promise.all(
-      Array.from(transportProviders).map(
-        // oxlint-disable-next-line typescript/no-explicit-any
-        async (transportProvider: TransportProvider<any>) => {
-          const commandHandlerConfigs =
-            transportProviderToCommandHandlerConfigMap.get(
-              transportProvider.getIdentifier(),
-            ) ?? [];
-
-          await transportProvider.initialize(container, commandHandlerConfigs);
+    for (const metadata of commandHandlerMetadataList ?? []) {
+      this.#addHandlerConfigs(
+        transportIdentifierToHandlerConfigsMap,
+        'command',
+        {
+          handler: metadata.target,
+          message: metadata.command,
+          serviceIdentifier: metadata.serviceIdentifier,
+          transports: metadata.transports,
         },
-      ),
-    );
-  }
+      );
+    }
 
-  #registerEventHandlers(): void {
     const eventHandlerMetadataList: EventHandlerMetadata[] | undefined =
       getOwnReflectMetadata<EventHandlerMetadata[]>(
         Reflect,
         eventHandlerMetadataReflectKey,
       );
 
-    if (eventHandlerMetadataList === undefined) {
-      return;
-    }
-
-    for (const eventHandlerMetadata of eventHandlerMetadataList) {
-      const eventMetadata: EventMetadata | undefined =
-        getOwnReflectMetadata<EventMetadata>(
-          eventHandlerMetadata.event,
-          eventMetadataReflectKey,
-        );
-
-      const serviceIdentifier: ServiceIdentifier = readServiceIdentifier(
-        eventHandlerMetadata.serviceIdentifier ?? eventHandlerMetadata.target,
-      );
-
-      this.#eventHandlerRouter.register({
-        identifier: eventMetadata?.identifier,
-        serviceIdentifier,
-        type: eventHandlerMetadata.event,
+    for (const metadata of eventHandlerMetadataList ?? []) {
+      this.#addHandlerConfigs(transportIdentifierToHandlerConfigsMap, 'event', {
+        handler: metadata.target,
+        message: metadata.event,
+        serviceIdentifier: metadata.serviceIdentifier,
+        transports: metadata.transports,
       });
     }
+
+    return transportIdentifierToHandlerConfigsMap;
   }
 
-  #describeEventHandlerFailure(error: unknown): string {
+  #describeError(error: unknown): string {
+    if (error instanceof AggregateError) {
+      return [
+        error.message,
+        ...error.errors.map(
+          (innerError: unknown): string =>
+            `- ${this.#describeError(innerError)}`,
+        ),
+      ].join('\n');
+    }
+
     if (error instanceof Error) {
       return error.stack ?? error.message;
     }
@@ -470,34 +401,153 @@ export class CqrsProvider {
     }
   }
 
-  #reportEventHandlerFailure(event: object, error: unknown): void {
-    if (this.#logger === undefined) {
-      return;
+  /**
+   * Routes every message type a transport provider sends to the bus of its
+   * kind.
+   */
+  #fillTransportRoutes(): void {
+    for (const transportProvider of this.#transportProviders) {
+      for (const config of transportProvider.getConfigList()) {
+        for (const routes of this.#findRoutes(config.type)) {
+          let transportAndParamsList: TransportAndParams[] | undefined =
+            routes.typeToTransportAndParams.get(config.type);
+
+          if (transportAndParamsList === undefined) {
+            transportAndParamsList = [];
+
+            routes.typeToTransportAndParams.set(
+              config.type,
+              transportAndParamsList,
+            );
+          }
+
+          transportAndParamsList.push([transportProvider, config.params]);
+        }
+      }
+    }
+  }
+
+  /**
+   * A type with handlers belongs to the bus of its handlers. A type a
+   * transport sends without local handlers belongs to the bus its decorator
+   * names: `@Command` or `@Event`. With neither decorator, or both, both buses
+   * send it.
+   */
+  #findRoutes(type: MessageType): MessageRoutes[] {
+    if (this.#commandRoutes.typeToTransportAndParams.has(type)) {
+      return [this.#commandRoutes];
     }
 
-    this.#logger.error(
-      `Event handler failed for ${event.constructor.name}: ${this.#describeEventHandlerFailure(error)}`,
+    if (this.#eventRoutes.typeToTransportAndParams.has(type)) {
+      return [this.#eventRoutes];
+    }
+
+    const isCommand: boolean =
+      getOwnReflectMetadata<CommandMetadata>(
+        type,
+        commandMetadataReflectKey,
+      ) !== undefined;
+    const isEvent: boolean =
+      getOwnReflectMetadata<EventMetadata>(type, eventMetadataReflectKey) !==
+      undefined;
+
+    if (isCommand && !isEvent) {
+      return [this.#commandRoutes];
+    }
+
+    if (isEvent && !isCommand) {
+      return [this.#eventRoutes];
+    }
+
+    return [this.#commandRoutes, this.#eventRoutes];
+  }
+
+  #getRoutes(kind: MessageKind): MessageRoutes {
+    return kind === 'command' ? this.#commandRoutes : this.#eventRoutes;
+  }
+
+  #getTransportAndParamsList(
+    message: object,
+    routes: MessageRoutes,
+  ): TransportAndParams[] | undefined {
+    const transportAndParamsList: TransportAndParams[] | undefined =
+      this.#readTransportAndParamsList(routes, message.constructor);
+
+    if (transportAndParamsList !== undefined) {
+      return transportAndParamsList;
+    }
+
+    const identifier: string | symbol | undefined = getOwnReflectMetadata<
+      CommandMetadata | EventMetadata
+    >(message.constructor, routes.metadataReflectKey)?.identifier;
+
+    if (identifier === undefined) {
+      return undefined;
+    }
+
+    const mappedType: MessageType | undefined =
+      routes.identifierToType.get(identifier);
+
+    if (mappedType === undefined) {
+      return undefined;
+    }
+
+    const mappedTransportAndParamsList: TransportAndParams[] | undefined =
+      this.#readTransportAndParamsList(routes, mappedType);
+
+    if (mappedTransportAndParamsList === undefined) {
+      return undefined;
+    }
+
+    routes.typeToTransportAndParams.set(
+      message.constructor,
+      mappedTransportAndParamsList,
+    );
+
+    return mappedTransportAndParamsList;
+  }
+
+  async #initializeTransportProviders(
+    container: Container,
+    transportIdentifierToHandlerConfigsMap: Map<
+      string | symbol,
+      HandlerConfig[]
+    >,
+  ): Promise<void> {
+    await Promise.all(
+      this.#transportProviders.map(
+        // oxlint-disable-next-line typescript/no-explicit-any
+        async (transportProvider: TransportProvider<any>): Promise<void> => {
+          const handlerConfigs: HandlerConfig[] =
+            transportIdentifierToHandlerConfigsMap.get(
+              transportProvider.getIdentifier(),
+            ) ?? [];
+
+          await transportProvider.initialize(container, handlerConfigs);
+        },
+      ),
     );
   }
 
-  async #runEventHandler(
-    container: Container,
-    serviceIdentifier: ServiceIdentifier,
-    event: object,
-  ): Promise<void> {
-    const resolved: unknown = await container.getAsync(serviceIdentifier);
+  /**
+   * A message type with handlers but no transport sending it has an empty
+   * list: it is treated as having no route.
+   */
+  #readTransportAndParamsList(
+    routes: MessageRoutes,
+    type: MessageType,
+  ): TransportAndParams[] | undefined {
+    const transportAndParamsList: TransportAndParams[] | undefined =
+      routes.typeToTransportAndParams.get(type);
 
-    if (!isCqrsHandler(resolved)) {
-      throw new Error(
-        `Handler for event ${event.constructor.name} does not implement handle`,
-      );
+    if (
+      transportAndParamsList === undefined ||
+      transportAndParamsList.length === 0
+    ) {
+      return undefined;
     }
 
-    const execution: unknown = resolved.handle(event);
-
-    if (isPromise(execution)) {
-      await execution;
-    }
+    return transportAndParamsList;
   }
 
   #registerQueryHandlers(): void {
@@ -528,5 +578,52 @@ export class CqrsProvider {
         type: queryHandlerMetadata.query,
       });
     }
+  }
+
+  /**
+   * Event failures never escape the event bus, so a logger that throws is
+   * ignored: it is the only place left to report the failure.
+   */
+  #logEventError(buildMessage: () => string): void {
+    if (this.#logger === undefined) {
+      return;
+    }
+
+    try {
+      this.#logger.error(buildMessage());
+    } catch (_loggerError: unknown) {
+      // Nowhere left to report it.
+    }
+  }
+
+  #reportEventFailure(
+    event: object,
+    // oxlint-disable-next-line typescript/no-explicit-any
+    transportProvider: TransportProvider<any>,
+    error: unknown,
+  ): void {
+    this.#logEventError(
+      (): string =>
+        `Event ${event.constructor.name} failed on transport "${this.#stringifyTransportIdentifier(transportProvider.getIdentifier())}": ${this.#describeError(error)}`,
+    );
+  }
+
+  async #sendEvent(
+    // oxlint-disable-next-line typescript/no-explicit-any
+    transportProvider: TransportProvider<any>,
+    event: object,
+    params: unknown,
+  ): Promise<void> {
+    try {
+      await transportProvider.send(event, params);
+    } catch (error: unknown) {
+      this.#reportEventFailure(event, transportProvider, error);
+    }
+  }
+
+  #stringifyTransportIdentifier(identifier: string | symbol): string {
+    return typeof identifier === 'symbol'
+      ? (identifier.description ?? identifier.toString())
+      : identifier;
   }
 }

@@ -1,6 +1,6 @@
 import type { Container } from 'inversify';
 
-import { type CommandHandlerConfig } from './CommandHandlerConfig.js';
+import { type HandlerConfig } from './HandlerConfig.js';
 import { type TransportProviderConfig } from './TransportProviderConfig.js';
 
 export interface TransportProvider<TParams> {
@@ -8,7 +8,7 @@ export interface TransportProvider<TParams> {
   getIdentifier(): string | symbol;
   initialize(
     container: Container,
-    configList: Iterable<CommandHandlerConfig>,
+    configList: Iterable<HandlerConfig>,
   ): Promise<void>;
-  send(command: object, params: TParams): Promise<void>;
+  send(message: object, params: TParams): Promise<void>;
 }

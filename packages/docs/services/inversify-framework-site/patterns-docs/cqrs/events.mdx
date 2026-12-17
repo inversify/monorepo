@@ -16,15 +16,19 @@ An event announces something that already happened. Several handlers can listen 
 
 `afterSend` is empty because `send()` has already returned. `afterHandlers` is the list once the handlers have finished. `@Event({ identifier })` uses the same name lookup as [commands](/patterns/cqrs/commands).
 
-`send()` throws `No handler found for event OrderPlaced` when nothing is registered for that event. That check happens in the call itself.
+`send()` never throws. When nothing is registered for that event, it logs `No transport provider found for event OrderPlaced` with the provider's logger and returns.
+
+## Transports
+
+`@EventHandler` takes the same `transports` option as `@CommandHandler`. It defaults to the built-in sync transport, which starts every handler in-process at once. List an [AMQP 1.0](/patterns/cqrs/amqp) declaration to make the handler a subscriber on a broker address. `send()` never waits for a transport, whichever one carries the event.
 
 ## A handler that throws
 
-A handler error is written with `logger.error`. The other handlers still run:
+A handler error is written with `logger.error`. The other handlers still run. When several handlers fail, the log lists every error:
 
 <CodeBlock language="typescript">{eventHandlerFailureSource}</CodeBlock>
 
-`logger: false` disables that log. The first argument of `CqrsProvider` is the list of extra command transports. An empty list leaves command delivery on the built-in sync transport. Events are dispatched by the provider.
+`logger: false` disables that log. The first argument of `CqrsProvider` is the list of extra transports. An empty list leaves command and event delivery on the built-in sync transport. A failed publish on another transport is logged the same way.
 
 ## Logger
 

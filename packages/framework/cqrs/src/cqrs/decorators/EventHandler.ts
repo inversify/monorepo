@@ -7,6 +7,7 @@ import {
 import { eventHandlerMetadataReflectKey } from '../../reflectMetadata/data/eventHandlerMetadataReflectKey.js';
 import { type EventHandlerMetadata } from '../models/EventHandlerMetadata.js';
 import { type EventHandlerOptions } from '../models/EventHandlerOptions.js';
+import { SyncTransportDeclaration } from '../transports/SyncTransportDeclaration.js';
 
 export function EventHandler(options: EventHandlerOptions): ClassDecorator {
   // oxlint-disable-next-line typescript/no-unsafe-function-type
@@ -15,6 +16,7 @@ export function EventHandler(options: EventHandlerOptions): ClassDecorator {
       event: options.event,
       serviceIdentifier: options.serviceIdentifier,
       target,
+      transports: options.transports ?? [new SyncTransportDeclaration()],
     };
 
     updateOwnReflectMetadata(

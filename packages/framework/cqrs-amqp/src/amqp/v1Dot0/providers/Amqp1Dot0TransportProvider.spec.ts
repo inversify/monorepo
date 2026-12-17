@@ -17,7 +17,7 @@ vitest.mock(import('@inversifyjs/logger'));
 vitest.mock(import('../serializers/Amqp1Dot0JsonSerializer.js'));
 
 import {
-  type CommandHandlerConfig,
+  type HandlerConfig,
   type TransportProviderConfig,
 } from '@inversifyjs/framework-cqrs';
 import { ConsoleLogger, type Logger } from '@inversifyjs/logger';
@@ -33,9 +33,9 @@ import {
 } from '../../../test/rhea/FakeRheaContainer.js';
 import { amqp1Dot0TransportIdentifier } from '../data/amqp1Dot0TransportIdentifier.js';
 import { Amqp1Dot0TransportDeclaration } from '../declarations/Amqp1Dot0TransportDeclaration.js';
-import { type Amqp1Dot0CommandHandler } from '../models/Amqp1Dot0CommandHandler.js';
 import { type Amqp1Dot0ConnectionConfig } from '../models/Amqp1Dot0ConnectionConfig.js';
 import { type Amqp1Dot0Message } from '../models/Amqp1Dot0Message.js';
+import { type Amqp1Dot0MessageHandler } from '../models/Amqp1Dot0MessageHandler.js';
 import { type Amqp1Dot0Serializer } from '../models/Amqp1Dot0Serializer.js';
 import { type Amqp1Dot0TransportParams } from '../models/Amqp1Dot0TransportParams.js';
 import { type Amqp1Dot0TransportProviderOptions } from '../models/Amqp1Dot0TransportProviderOptions.js';
@@ -78,7 +78,7 @@ function buildValueMessage(value: string): Amqp1Dot0Message {
   return { body: { kind: 'value', value } };
 }
 
-function buildHandlerMock(): Mocked<Amqp1Dot0CommandHandler> {
+function buildHandlerMock(): Mocked<Amqp1Dot0MessageHandler> {
   return {
     deserialize: vitest.fn(),
     handle: vitest.fn(),
@@ -102,21 +102,21 @@ function buildConnectionConfig(
   };
 }
 
-function buildCommandHandlerConfig(input: {
+function buildHandlerConfig(input: {
   address: string;
-  // oxlint-disable-next-line typescript/no-unsafe-function-type
-  commandType: Function;
   connectionIdentifier: string;
   // oxlint-disable-next-line typescript/no-unsafe-function-type
   handler: Function;
+  // oxlint-disable-next-line typescript/no-unsafe-function-type
+  messageType: Function;
   serviceIdentifier?: ServiceIdentifier;
-}): CommandHandlerConfig {
+}): HandlerConfig {
   return {
-    command: {
-      identifier: undefined,
-      type: input.commandType,
-    },
     handler: input.handler,
+    message: {
+      identifier: undefined,
+      type: input.messageType,
+    },
     serviceIdentifier: input.serviceIdentifier,
     transport: new Amqp1Dot0TransportDeclaration({
       address: input.address,
@@ -171,13 +171,13 @@ async function flushImmediates(): Promise<void> {
 }
 
 function createOrderOnPrimary(
-  overrides: Partial<Parameters<typeof buildCommandHandlerConfig>[0]> = {},
-): CommandHandlerConfig {
-  return buildCommandHandlerConfig({
+  overrides: Partial<Parameters<typeof buildHandlerConfig>[0]> = {},
+): HandlerConfig {
+  return buildHandlerConfig({
     address: 'orders.create',
-    commandType: CreateOrder,
     connectionIdentifier: 'primary',
     handler: CreateOrderHandler,
+    messageType: CreateOrder,
     ...overrides,
   });
 }
@@ -433,11 +433,11 @@ describe(Amqp1Dot0TransportProvider, () => {
           createOrderOnPrimary(),
           createOrderOnPrimary({ handler: AuditOrderHandler }),
           createOrderOnPrimary({ connectionIdentifier: 'secondary' }),
-          buildCommandHandlerConfig({
+          buildHandlerConfig({
             address: 'orders.cancel',
-            commandType: CancelOrder,
             connectionIdentifier: 'primary',
             handler: CancelOrderHandler,
+            messageType: CancelOrder,
           }),
         ]);
       });
@@ -489,7 +489,7 @@ describe(Amqp1Dot0TransportProvider, () => {
 
   describe('.initialize', () => {
     describe('having a declaration of another transport', () => {
-      let configFixture: CommandHandlerConfig;
+      let configFixture: HandlerConfig;
 
       beforeAll(() => {
         configFixture = {
@@ -531,7 +531,7 @@ describe(Amqp1Dot0TransportProvider, () => {
         it('should throw an Error', () => {
           expect(result).toBeInstanceOf(Error);
           expect((result as Error).message).toBe(
-            'Handler "CreateOrderHandler" for command "CreateOrder" is routed to the AMQP 1.0 transport without an AMQP 1.0 transport declaration',
+            'Handler "CreateOrderHandler" for message "CreateOrder" is routed to the AMQP 1.0 transport without an AMQP 1.0 transport declaration',
           );
         });
 
@@ -566,7 +566,7 @@ describe(Amqp1Dot0TransportProvider, () => {
         it('should throw an Error', () => {
           expect(result).toBeInstanceOf(Error);
           expect((result as Error).message).toBe(
-            'AMQP 1.0 connection "missing" is not registered (declared by handler "CreateOrderHandler" for command "CreateOrder")',
+            'AMQP 1.0 connection "missing" is not registered (declared by handler "CreateOrderHandler" for message "CreateOrder")',
           );
         });
       });
@@ -853,11 +853,11 @@ describe(Amqp1Dot0TransportProvider, () => {
 
           await providerSetup.provider.initialize(new Container(), [
             createOrderOnPrimary({ address: 'orders.shared' }),
-            buildCommandHandlerConfig({
+            buildHandlerConfig({
               address: 'orders.shared',
-              commandType: CancelOrder,
               connectionIdentifier: 'primary',
               handler: CancelOrderHandler,
+              messageType: CancelOrder,
             }),
           ]);
         });
@@ -1101,7 +1101,7 @@ describe(Amqp1Dot0TransportProvider, () => {
     describe('having listeners and a message received before initialization completes', () => {
       describe('when called', () => {
         let deliveryFixture: FakeRheaIncomingDelivery | undefined;
-        let handlerMock: Mocked<Amqp1Dot0CommandHandler>;
+        let handlerMock: Mocked<Amqp1Dot0MessageHandler>;
         let deserializeCallsAfterInitialize: number;
         let providerSetup: ProviderSetup;
 
@@ -1258,7 +1258,7 @@ describe(Amqp1Dot0TransportProvider, () => {
     }
 
     async function initializeListener(input: {
-      configList: CommandHandlerConfig[];
+      configList: HandlerConfig[];
       container: Container;
       options?: Partial<Amqp1Dot0TransportProviderOptions>;
     }): Promise<ListenerSetup> {
@@ -1286,7 +1286,7 @@ describe(Amqp1Dot0TransportProvider, () => {
     }
 
     describe('having a single handler', () => {
-      let handlerMock: Mocked<Amqp1Dot0CommandHandler>;
+      let handlerMock: Mocked<Amqp1Dot0MessageHandler>;
       let listenerSetup: ListenerSetup;
 
       beforeAll(async () => {
@@ -1413,7 +1413,7 @@ describe(Amqp1Dot0TransportProvider, () => {
     });
 
     describe('having a handler still processing a message', () => {
-      let handlerMock: Mocked<Amqp1Dot0CommandHandler>;
+      let handlerMock: Mocked<Amqp1Dot0MessageHandler>;
       let listenerSetup: ListenerSetup;
       let releaseHandler: () => void;
 
@@ -1501,7 +1501,7 @@ describe(Amqp1Dot0TransportProvider, () => {
     });
 
     describe('having a provider being closed', () => {
-      let handlerMock: Mocked<Amqp1Dot0CommandHandler>;
+      let handlerMock: Mocked<Amqp1Dot0MessageHandler>;
       let listenerSetup: ListenerSetup;
 
       beforeAll(async () => {
@@ -1558,8 +1558,8 @@ describe(Amqp1Dot0TransportProvider, () => {
     });
 
     describe('having several command types sharing an address', () => {
-      let cancelHandlerMock: Mocked<Amqp1Dot0CommandHandler>;
-      let createHandlerMock: Mocked<Amqp1Dot0CommandHandler>;
+      let cancelHandlerMock: Mocked<Amqp1Dot0MessageHandler>;
+      let createHandlerMock: Mocked<Amqp1Dot0MessageHandler>;
       let listenerSetup: ListenerSetup;
 
       beforeAll(async () => {
@@ -1574,11 +1574,11 @@ describe(Amqp1Dot0TransportProvider, () => {
         listenerSetup = await initializeListener({
           configList: [
             createOrderOnPrimary({ address: 'orders.shared' }),
-            buildCommandHandlerConfig({
+            buildHandlerConfig({
               address: 'orders.shared',
-              commandType: CancelOrder,
               connectionIdentifier: 'primary',
               handler: CancelOrderHandler,
+              messageType: CancelOrder,
             }),
           ],
           container,
@@ -1639,7 +1639,7 @@ describe(Amqp1Dot0TransportProvider, () => {
     });
 
     describe('having the same handler declared twice on one address', () => {
-      let handlerMock: Mocked<Amqp1Dot0CommandHandler>;
+      let handlerMock: Mocked<Amqp1Dot0MessageHandler>;
       let listenerSetup: ListenerSetup;
 
       beforeAll(async () => {
@@ -1652,11 +1652,11 @@ describe(Amqp1Dot0TransportProvider, () => {
         listenerSetup = await initializeListener({
           configList: [
             createOrderOnPrimary(),
-            buildCommandHandlerConfig({
+            buildHandlerConfig({
               address: 'orders.create',
-              commandType: CancelOrder,
               connectionIdentifier: 'primary',
               handler: CreateOrderHandler,
+              messageType: CancelOrder,
             }),
           ],
           container,
@@ -1692,7 +1692,7 @@ describe(Amqp1Dot0TransportProvider, () => {
     });
 
     describe('having a handler declared with a service identifier', () => {
-      let handlerMock: Mocked<Amqp1Dot0CommandHandler>;
+      let handlerMock: Mocked<Amqp1Dot0MessageHandler>;
       let listenerSetup: ListenerSetup;
 
       beforeAll(async () => {
@@ -1776,7 +1776,7 @@ describe(Amqp1Dot0TransportProvider, () => {
 
         it('should call logger.error()', () => {
           expect(loggerMock.error).toHaveBeenCalledExactlyOnceWith(
-            'AMQP 1.0 handler failed for a message received on address "orders.create" (connection "primary"): Handler "CreateOrderHandler" must implement Amqp1Dot0CommandHandler (deserialize and handle) to receive AMQP 1.0 messages',
+            'AMQP 1.0 handler failed for a message received on address "orders.create" (connection "primary"): Handler "CreateOrderHandler" must implement Amqp1Dot0MessageHandler (deserialize and handle) to receive AMQP 1.0 messages',
           );
         });
 
@@ -1823,7 +1823,7 @@ describe(Amqp1Dot0TransportProvider, () => {
         expectedSettlement: 'modified' | 'reject' | 'release',
         expectedArgs: unknown[],
       ) => {
-        let handlerMock: Mocked<Amqp1Dot0CommandHandler>;
+        let handlerMock: Mocked<Amqp1Dot0MessageHandler>;
         let listenerSetup: ListenerSetup;
 
         beforeAll(async () => {
@@ -1907,7 +1907,7 @@ describe(Amqp1Dot0TransportProvider, () => {
     );
 
     describe('having a logger', () => {
-      let handlerMock: Mocked<Amqp1Dot0CommandHandler>;
+      let handlerMock: Mocked<Amqp1Dot0MessageHandler>;
       let loggerMock: Mocked<Logger>;
       let listenerSetup: ListenerSetup;
 
