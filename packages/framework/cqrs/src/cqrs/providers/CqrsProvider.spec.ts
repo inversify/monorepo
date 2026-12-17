@@ -26,8 +26,8 @@ import { type CommandMetadata } from '../models/CommandMetadata.js';
 import { type EventHandlerMetadata } from '../models/EventHandlerMetadata.js';
 import { type QueryHandlerMetadata } from '../models/QueryHandlerMetadata.js';
 import { type TransportProvider } from '../models/TransportProvider.js';
+import { SyncCommandTransportProvider } from '../transports/SyncCommandTransportProvider.js';
 import { SyncTransportDeclaration } from '../transports/SyncTransportDeclaration.js';
-import { SyncTransportProvider } from '../transports/SyncTransportProvider.js';
 import { CqrsProvider } from './CqrsProvider.js';
 
 class ReserveStock {}
@@ -187,7 +187,7 @@ describe(CqrsProvider, () => {
 
         beforeAll(() => {
           try {
-            new CqrsProvider([new SyncTransportProvider()]);
+            new CqrsProvider([new SyncCommandTransportProvider()]);
           } catch (error: unknown) {
             errorFixture = error;
           }
@@ -1220,6 +1220,78 @@ describe(CqrsProvider, () => {
           expect(errorFixture).toBeInstanceOf(Error);
           expect((errorFixture as Error).message).toBe(
             'No transport provider found for command ReleaseStock',
+          );
+        });
+      });
+
+      describe('having two command types sharing an identifier, the first one without a route', () => {
+        let messageFixture: object;
+        let transportProviderMock: Mocked<TransportProvider<string>>;
+
+        beforeAll(async () => {
+          class AliasReserveStock {}
+
+          messageFixture = new AliasReserveStock();
+          transportProviderMock = buildTransportProviderMock('amqp');
+          transportProviderMock.getConfigList.mockReturnValue([
+            {
+              params: 'release',
+              type: ReleaseStock,
+            },
+          ]);
+
+          vitest
+            .mocked(getOwnReflectMetadata)
+            .mockReturnValueOnce([
+              {
+                command: ReserveStock,
+                serviceIdentifier: undefined,
+                target: ReserveStockHandler,
+                transports: [
+                  {
+                    identifier: 'missing',
+                  },
+                ],
+              },
+              {
+                command: ReleaseStock,
+                serviceIdentifier: undefined,
+                target: ReleaseStockHandler,
+                transports: [
+                  {
+                    identifier: 'amqp',
+                  },
+                ],
+              },
+            ])
+            .mockReturnValueOnce({
+              identifier: 'stock',
+            })
+            .mockReturnValueOnce({
+              identifier: 'stock',
+            })
+            .mockReturnValueOnce(undefined)
+            .mockReturnValueOnce(undefined)
+            .mockReturnValueOnce({
+              identifier: 'stock',
+            });
+
+          const provider: CqrsProvider = new CqrsProvider([
+            transportProviderMock,
+          ]);
+
+          await provider.provide(new Container());
+          await provider.getCommandBus().send(messageFixture);
+        });
+
+        afterAll(() => {
+          vitest.clearAllMocks();
+        });
+
+        it('should send the command through the first type with a route', () => {
+          expect(transportProviderMock.send).toHaveBeenCalledExactlyOnceWith(
+            messageFixture,
+            'release',
           );
         });
       });
@@ -2750,13 +2822,182 @@ describe(CqrsProvider, () => {
           vitest.clearAllMocks();
         });
 
-        it('should log every handler error', () => {
-          const description: string = describeErrorFixture(
+        it('should log each handler error on its own', () => {
+          const expectedMessage: string = buildEventHandlerFailureMessage(
+            'StockReserved',
             eventHandlerFailure.error,
           );
 
+          expect(loggerMock.error).toHaveBeenCalledTimes(2);
+          expect(loggerMock.error).toHaveBeenNthCalledWith(1, expectedMessage);
+          expect(loggerMock.error).toHaveBeenNthCalledWith(2, expectedMessage);
+        });
+      });
+
+      describe('having an undecorated type without handlers on two transports', () => {
+        let firstTransportProviderMock: Mocked<TransportProvider<string>>;
+        let messageFixture: ReleaseStock;
+        let secondTransportProviderMock: Mocked<TransportProvider<string>>;
+
+        beforeAll(async () => {
+          messageFixture = new ReleaseStock();
+          firstTransportProviderMock = buildTransportProviderMock('amqp');
+          secondTransportProviderMock = buildTransportProviderMock('audit');
+          firstTransportProviderMock.getConfigList.mockReturnValue([
+            {
+              params: 'stock',
+              type: ReleaseStock,
+            },
+          ]);
+          secondTransportProviderMock.getConfigList.mockReturnValue([
+            {
+              params: 'stock-audit',
+              type: ReleaseStock,
+            },
+          ]);
+          firstTransportProviderMock.send.mockResolvedValue(undefined);
+          secondTransportProviderMock.send.mockResolvedValue(undefined);
+
+          vitest.mocked(getOwnReflectMetadata).mockReturnValue(undefined);
+
+          const provider: CqrsProvider = new CqrsProvider([
+            firstTransportProviderMock,
+            secondTransportProviderMock,
+          ]);
+
+          await provider.provide(new Container());
+
+          provider.getEventBus().send(messageFixture);
+          await waitForEventHandlers();
+        });
+
+        afterAll(() => {
+          firstTransportProviderMock.send.mockReset();
+          secondTransportProviderMock.send.mockReset();
+          vitest.mocked(getOwnReflectMetadata).mockReset();
+          vitest.clearAllMocks();
+        });
+
+        it('should send the event through both transports', () => {
+          expect(
+            firstTransportProviderMock.send,
+          ).toHaveBeenCalledExactlyOnceWith(messageFixture, 'stock');
+          expect(
+            secondTransportProviderMock.send,
+          ).toHaveBeenCalledExactlyOnceWith(messageFixture, 'stock-audit');
+        });
+      });
+
+      describe('when called, and reading event metadata throws', () => {
+        let errorFixture: Error;
+        let loggerMock: Mocked<Logger>;
+        let sendErrorFixture: unknown;
+
+        beforeAll(async () => {
+          errorFixture = new TypeError('metadata unavailable');
+          loggerMock = buildLoggerMock();
+
+          vitest
+            .mocked(getOwnReflectMetadata)
+            .mockReturnValueOnce(undefined)
+            .mockReturnValueOnce(undefined);
+
+          const provider: CqrsProvider = new CqrsProvider([], {
+            logger: loggerMock,
+          });
+
+          await provider.provide(new Container());
+
+          vitest
+            .mocked(getOwnReflectMetadata)
+            .mockImplementationOnce((): never => {
+              throw errorFixture;
+            });
+
+          try {
+            provider.getEventBus().send(new StockReserved('sku-1'));
+          } catch (error: unknown) {
+            sendErrorFixture = error;
+          }
+        });
+
+        afterAll(() => {
+          vitest.clearAllMocks();
+        });
+
+        it('should return without throwing', () => {
+          expect(sendErrorFixture).toBeUndefined();
+        });
+
+        it('should log the routing error', () => {
           expect(loggerMock.error).toHaveBeenCalledExactlyOnceWith(
-            `${eventFailurePrefix} 2 handlers failed for message StockReserved\n- ${description}\n- ${description}`,
+            `Failed to route an event: ${describeErrorFixture(errorFixture)}`,
+          );
+        });
+      });
+
+      describe('when called, and transportProvider.send() rejects with a cyclic AggregateError', () => {
+        let loggerMock: Mocked<Logger>;
+
+        beforeAll(async () => {
+          loggerMock = buildLoggerMock();
+
+          const cyclicError: AggregateError = new AggregateError(
+            [],
+            'publish failed',
+          );
+
+          cyclicError.errors.push(cyclicError);
+
+          const transportProviderMock: Mocked<TransportProvider<string>> =
+            buildTransportProviderMock('amqp');
+
+          transportProviderMock.getConfigList.mockReturnValue([
+            {
+              params: 'stock-events',
+              type: StockReserved,
+            },
+          ]);
+          transportProviderMock.send.mockRejectedValueOnce(cyclicError);
+
+          vitest
+            .mocked(getOwnReflectMetadata)
+            .mockReturnValueOnce(undefined)
+            .mockReturnValueOnce([
+              {
+                event: StockReserved,
+                serviceIdentifier: undefined,
+                target: StockReservedHandler,
+                transports: [
+                  {
+                    identifier: 'amqp',
+                  },
+                ],
+              },
+            ])
+            .mockReturnValueOnce(undefined);
+
+          const provider: CqrsProvider = new CqrsProvider(
+            [transportProviderMock],
+            {
+              logger: loggerMock,
+            },
+          );
+
+          await provider.provide(new Container());
+
+          provider.getEventBus().send(new StockReserved('sku-1'));
+
+          await waitForEventHandlers();
+        });
+
+        afterAll(() => {
+          vitest.clearAllMocks();
+        });
+
+        it('should log the error with the cycle cut', () => {
+          expect(loggerMock.error).toHaveBeenCalledExactlyOnceWith(
+            'Event StockReserved failed on transport "amqp": publish failed\n- [Circular]',
           );
         });
       });

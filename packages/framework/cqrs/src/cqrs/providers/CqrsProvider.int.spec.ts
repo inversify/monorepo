@@ -138,6 +138,20 @@ class StockDepleted {
 
 class StockUnknown {}
 
+@Command({
+  identifier: 'stock.reserve',
+})
+@Event({
+  identifier: 'stock.reserved',
+})
+class StockReservedAlias {
+  public readonly sku: string;
+
+  constructor(sku: string) {
+    this.sku = sku;
+  }
+}
+
 @EventHandler({
   event: StockDepleted,
 })
@@ -204,6 +218,8 @@ describe(CqrsProvider, () => {
     Reflect.deleteMetadata(eventMetadataReflectKey, StockReserved);
     Reflect.deleteMetadata(eventMetadataReflectKey, DuplicateStockReserved);
     Reflect.deleteMetadata(eventMetadataReflectKey, StockDepleted);
+    Reflect.deleteMetadata(commandMetadataReflectKey, StockReservedAlias);
+    Reflect.deleteMetadata(eventMetadataReflectKey, StockReservedAlias);
   });
 
   describe('.getCommandBus', () => {
@@ -370,6 +386,32 @@ describe(CqrsProvider, () => {
               'audit:sku-2',
               'end:sku-2',
             ]);
+          });
+        });
+
+        describe('when called, and the event class also carries a command identifier', () => {
+          let commandEvents: string[];
+
+          beforeAll(async () => {
+            published.length = 0;
+            commandEvents = [...events];
+            stockReserved.gate = Promise.resolve();
+
+            provider.getEventBus().send(new StockReservedAlias('sku-4'));
+
+            await waitForEventHandlers();
+          });
+
+          it('should run the event handlers', () => {
+            expect(published).toStrictEqual([
+              'start:sku-4',
+              'audit:sku-4',
+              'end:sku-4',
+            ]);
+          });
+
+          it('should not run the command handler', () => {
+            expect(events).toStrictEqual(commandEvents);
           });
         });
 

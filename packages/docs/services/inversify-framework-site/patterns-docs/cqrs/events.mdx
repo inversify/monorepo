@@ -24,11 +24,13 @@ An event announces something that already happened. Several handlers can listen 
 
 ## A handler that throws
 
-A handler error is written with `logger.error`. The other handlers still run. When several handlers fail, the log lists every error:
+With the sync transport, a handler error is written with `logger.error` as soon as it happens, and the other handlers still run:
 
 <CodeBlock language="typescript">{eventHandlerFailureSource}</CodeBlock>
 
 `logger: false` disables that log. The first argument of `CqrsProvider` is the list of extra transports. An empty list leaves command and event delivery on the built-in sync transport. A failed publish on another transport is logged the same way.
+
+On [AMQP 1.0](/patterns/cqrs/amqp), handlers run in the subscribing process, and handlers sharing an address share one delivery. The first failure stops the dispatch: the remaining handlers on that address don't run, the AMQP transport logs that error alone, and the delivery is settled with `handlerErrorOutcome`. Give each handler its own address when their failures should stay apart.
 
 ## Logger
 

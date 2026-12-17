@@ -15,7 +15,18 @@ export const syncTransportIdentifier: symbol = Symbol.for(
   '@inversifyjs/cqrs/syncTransportIdentifier',
 );
 
-export class SyncTransportProvider implements TransportProvider<undefined> {
+/**
+ * The sync transport is sent the type the bus selected, so an alias class
+ * reaches the handlers of that type whatever identifiers it carries.
+ */
+// oxlint-disable-next-line typescript/no-unsafe-function-type
+export type SyncTransportParams = Function;
+
+/**
+ * Runs handlers in-process. Subclasses decide what `send()` does with the
+ * handlers' outcomes.
+ */
+export abstract class SyncTransportProvider implements TransportProvider<SyncTransportParams> {
   readonly #messageHandlerRouter: MessageHandlerRouter;
   #container: Container | undefined;
   #initialized: boolean;
@@ -26,12 +37,14 @@ export class SyncTransportProvider implements TransportProvider<undefined> {
     this.#initialized = false;
   }
 
-  public getConfigList(): Iterable<TransportProviderConfig<undefined>> {
-    const configList: TransportProviderConfig<undefined>[] = [];
+  public getConfigList(): Iterable<
+    TransportProviderConfig<SyncTransportParams>
+  > {
+    const configList: TransportProviderConfig<SyncTransportParams>[] = [];
 
     for (const type of this.#messageHandlerRouter.getRegisteredTypes()) {
       configList.push({
-        params: undefined,
+        params: type,
         type,
       });
     }
@@ -60,13 +73,19 @@ export class SyncTransportProvider implements TransportProvider<undefined> {
     this.#initialized = true;
   }
 
+  public abstract send(
+    message: object,
+    type: SyncTransportParams,
+  ): Promise<void>;
+
   /**
    * Starts every handler of the message at once, so a slow handler does not
-   * delay the others. Once all of them settled, a failure is thrown as is, or
-   * as an AggregateError, in registration order, when several handlers
-   * failed.
+   * delay the others. Returns one promise per handler, in registration order.
    */
-  public async send(message: object, _params: undefined): Promise<void> {
+  protected _startHandlers(
+    message: object,
+    type: SyncTransportParams,
+  ): Promise<void>[] {
     const container: Container | undefined = this.#container;
 
     if (container === undefined) {
@@ -74,7 +93,7 @@ export class SyncTransportProvider implements TransportProvider<undefined> {
     }
 
     const serviceIdentifierList: ServiceIdentifier[] | undefined =
-      this.#messageHandlerRouter.route(message);
+      this.#messageHandlerRouter.routeType(type);
 
     if (serviceIdentifierList === undefined) {
       throw new Error(
@@ -82,30 +101,10 @@ export class SyncTransportProvider implements TransportProvider<undefined> {
       );
     }
 
-    const results: PromiseSettledResult<void>[] = await Promise.allSettled(
-      serviceIdentifierList.map(
-        async (serviceIdentifier: ServiceIdentifier): Promise<void> =>
-          this.#runHandler(container, serviceIdentifier, message),
-      ),
+    return serviceIdentifierList.map(
+      async (serviceIdentifier: ServiceIdentifier): Promise<void> =>
+        this.#runHandler(container, serviceIdentifier, message),
     );
-
-    const errors: unknown[] = results
-      .filter(
-        (result: PromiseSettledResult<void>): result is PromiseRejectedResult =>
-          result.status === 'rejected',
-      )
-      .map((result: PromiseRejectedResult): unknown => result.reason);
-
-    if (errors.length === 1) {
-      throw errors[0];
-    }
-
-    if (errors.length > 1) {
-      throw new AggregateError(
-        errors,
-        `${String(errors.length)} handlers failed for message ${message.constructor.name}`,
-      );
-    }
   }
 
   async #awaitHandler(handler: CqrsHandler, message: object): Promise<void> {

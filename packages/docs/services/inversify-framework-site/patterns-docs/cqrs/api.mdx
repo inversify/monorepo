@@ -52,8 +52,8 @@ interface CqrsProviderOptions {
 - A command and an event sharing an identifier throw `Identifier "order.placed" cannot be used both by a command and by an event` during `provide()`.
 - A second query handler throws `Query handler already defined for "GetOrder".` during `provide()`.
 - A second `@Command` on the same class throws `Command already defined on target "PlaceOrder".` `@Query` and `@Event` use the same sentence with `Query` and `Event`.
-- A resolved command or query handler with no `handle` method makes `send()` throw `Handler for message PlaceOrder does not implement handle` or `Handler for query GetOrder does not implement handle`. An event handler with no `handle` method is logged. `eventBus.send()` returns, and the other handlers still run.
-- The sync transport starts every handler of a command or event at once, and waits for all of them. A single failure is thrown as is. Several failures are thrown as an `AggregateError` named `2 handlers failed for message PlaceOrder`.
+- A resolved command or query handler with no `handle` method makes `send()` throw `Handler for message PlaceOrder does not implement handle` or `Handler for query GetOrder does not implement handle`. With the sync transport, an event handler with no `handle` method is logged. `eventBus.send()` returns, and the other handlers still run.
+- The sync transport starts every handler of a command or event at once. For a command, it waits for all of them: a single failure is thrown as is, and several failures are thrown as an `AggregateError` named `2 handlers failed for message PlaceOrder`. For an event, each failure is logged as soon as it happens.
 
 ## Commands
 
@@ -132,7 +132,7 @@ interface CqrsEventHandler<TEvent extends object = object> {
 }
 ```
 
-`transports` defaults to `[new SyncTransportDeclaration()]`. `send()` returns before transports and handlers finish. A handler or transport error is logged and the other handlers still run. See [events](/patterns/cqrs/events).
+`transports` defaults to `[new SyncTransportDeclaration()]`. `send()` returns before transports and handlers finish. A transport error is logged. With the sync transport, each handler error is logged and the other handlers still run. On AMQP 1.0, handlers sharing an address share one delivery: the first failure stops the dispatch. See [events](/patterns/cqrs/events).
 
 ## Transports
 
@@ -171,6 +171,6 @@ interface HandlerConfig {
 
 After `initialize`, `CqrsProvider` reads `getConfigList()`. Each entry maps a command or event class to the `params` passed back into `send()`. A class with handlers goes to the bus of its handlers. A class listed without local handlers goes to the bus its decorator names, `@Command` or `@Event`. With neither decorator, or both, both buses send it.
 
-The command bus awaits every `send()`. The event bus calls `send()` without waiting and logs a rejection.
+The command bus waits for every `send()` to succeed, and rejects as soon as one of them fails. The other sends keep going. The event bus calls `send()` without waiting and logs a rejection.
 
 `CommandHandlerMetadata`, `QueryHandlerMetadata`, and `EventHandlerMetadata` are also exported. They are the decorator records `provide()` reads. Transport code receives `HandlerConfig`, which is the per-transport view of a command or event handler.

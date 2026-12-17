@@ -24,11 +24,11 @@ import { type QueryHandlerMetadata } from '../models/QueryHandlerMetadata.js';
 import { type QueryMetadata } from '../models/QueryMetadata.js';
 import { type TransportDeclaration } from '../models/TransportDeclaration.js';
 import { type TransportProvider } from '../models/TransportProvider.js';
+import { type TransportProviderConfig } from '../models/TransportProviderConfig.js';
 import { QueryHandlerRouter } from '../routers/QueryHandlerRouter.js';
-import {
-  SyncTransportProvider,
-  syncTransportIdentifier,
-} from '../transports/SyncTransportProvider.js';
+import { SyncCommandTransportProvider } from '../transports/SyncCommandTransportProvider.js';
+import { SyncEventTransportProvider } from '../transports/SyncEventTransportProvider.js';
+import { syncTransportIdentifier } from '../transports/SyncTransportProvider.js';
 
 // oxlint-disable-next-line typescript/no-unsafe-function-type
 type MessageType = Function;
@@ -37,6 +37,8 @@ type MessageType = Function;
 type TransportAndParams = [TransportProvider<any>, unknown];
 
 type MessageKind = 'command' | 'event';
+
+type HandlerConfigsByTransport = Map<string | symbol, HandlerConfig[]>;
 
 interface MessageHandlerEntry {
   readonly handler: MessageType;
@@ -49,7 +51,8 @@ interface MessageHandlerEntry {
  * Where messages of one kind (commands or events) are sent.
  */
 interface MessageRoutes {
-  readonly identifierToType: Map<string | symbol, MessageType>;
+  // Types declaring each identifier, in declaration order.
+  readonly identifierToTypes: Map<string | symbol, MessageType[]>;
   readonly metadataReflectKey: string | symbol;
   readonly typeToTransportAndParams: Map<MessageType, TransportAndParams[]>;
 }
@@ -59,11 +62,15 @@ export class CqrsProvider {
   readonly #commandRoutes: MessageRoutes;
   #eventBus: EventBus | undefined;
   readonly #eventRoutes: MessageRoutes;
+  // The kind of every type with local handlers.
+  readonly #handlerKinds: Map<MessageType, MessageKind>;
   readonly #logger: Logger | undefined;
   #queryBus: QueryBus | undefined;
   readonly #queryHandlerRouter: QueryHandlerRouter;
+  readonly #syncCommandTransportProvider: SyncCommandTransportProvider;
+  readonly #syncEventTransportProvider: SyncEventTransportProvider;
   // oxlint-disable-next-line typescript/no-explicit-any
-  readonly #transportProviders: TransportProvider<any>[];
+  readonly #externalTransportProviders: TransportProvider<any>[];
   #provided: boolean;
 
   constructor(
@@ -75,9 +82,16 @@ export class CqrsProvider {
     this.#commandRoutes = this.#buildEmptyRoutes(commandMetadataReflectKey);
     this.#eventBus = undefined;
     this.#eventRoutes = this.#buildEmptyRoutes(eventMetadataReflectKey);
+    this.#handlerKinds = new Map();
     this.#logger = this.#buildLogger(options);
     this.#queryBus = undefined;
     this.#queryHandlerRouter = new QueryHandlerRouter();
+    this.#syncCommandTransportProvider = new SyncCommandTransportProvider();
+    this.#syncEventTransportProvider = new SyncEventTransportProvider(
+      (event: object, error: unknown): void => {
+        this.#reportEventFailure(event, syncTransportIdentifier, error);
+      },
+    );
     this.#provided = false;
 
     // oxlint-disable-next-line typescript/no-explicit-any
@@ -91,10 +105,7 @@ export class CqrsProvider {
       externalTransportProviders.push(transportProvider);
     }
 
-    this.#transportProviders = [
-      new SyncTransportProvider(),
-      ...externalTransportProviders,
-    ];
+    this.#externalTransportProviders = externalTransportProviders;
   }
 
   public getCommandBus(): CommandBus {
@@ -132,15 +143,10 @@ export class CqrsProvider {
       throw new Error('Cannot provide CQRS more than once');
     }
 
-    const transportIdentifierToHandlerConfigsMap: Map<
-      string | symbol,
-      HandlerConfig[]
-    > = this.#buildTransportIdentifierToHandlerConfigsMap();
+    const handlerConfigs: Record<MessageKind, HandlerConfigsByTransport> =
+      this.#buildHandlerConfigs();
 
-    await this.#initializeTransportProviders(
-      container,
-      transportIdentifierToHandlerConfigsMap,
-    );
+    await this.#initializeTransportProviders(container, handlerConfigs);
 
     this.#fillTransportRoutes();
     this.#registerQueryHandlers();
@@ -152,10 +158,7 @@ export class CqrsProvider {
   }
 
   #addHandlerConfigs(
-    transportIdentifierToHandlerConfigsMap: Map<
-      string | symbol,
-      HandlerConfig[]
-    >,
+    transportIdentifierToHandlerConfigsMap: HandlerConfigsByTransport,
     kind: MessageKind,
     entry: MessageHandlerEntry,
   ): void {
@@ -167,21 +170,32 @@ export class CqrsProvider {
       CommandMetadata | EventMetadata
     >(entry.message, routes.metadataReflectKey)?.identifier;
 
-    if (otherRoutes.typeToTransportAndParams.has(entry.message)) {
+    if (this.#handlerKinds.get(entry.message) === otherKind) {
       throw new Error(
         `"${entry.message.name}" cannot be handled both as a command and as an event`,
       );
     }
 
+    this.#handlerKinds.set(entry.message, kind);
+
     if (identifier !== undefined) {
-      if (otherRoutes.identifierToType.has(identifier)) {
+      if (otherRoutes.identifierToTypes.has(identifier)) {
         throw new Error(
           `Identifier "${String(identifier)}" cannot be used both by a command and by an event`,
         );
       }
 
-      if (!routes.identifierToType.has(identifier)) {
-        routes.identifierToType.set(identifier, entry.message);
+      let types: MessageType[] | undefined =
+        routes.identifierToTypes.get(identifier);
+
+      if (types === undefined) {
+        types = [];
+
+        routes.identifierToTypes.set(identifier, types);
+      }
+
+      if (!types.includes(entry.message)) {
+        types.push(entry.message);
       }
     }
 
@@ -239,7 +253,7 @@ export class CqrsProvider {
 
   #buildEmptyRoutes(metadataReflectKey: string | symbol): MessageRoutes {
     return {
-      identifierToType: new Map(),
+      identifierToTypes: new Map(),
       metadataReflectKey,
       typeToTransportAndParams: new Map(),
     };
@@ -248,8 +262,23 @@ export class CqrsProvider {
   #buildEventBus(): EventBus {
     return {
       send: (event: object): void => {
-        const transportAndParamsList: TransportAndParams[] | undefined =
-          this.#getTransportAndParamsList(event, this.#eventRoutes);
+        let transportAndParamsList: TransportAndParams[] | undefined;
+
+        try {
+          transportAndParamsList = this.#getTransportAndParamsList(
+            event,
+            this.#eventRoutes,
+          );
+        } catch (error: unknown) {
+          // The event itself may be what broke the lookup, so it is not read
+          // again here.
+          this.#logEventError(
+            (): string =>
+              `Failed to route an event: ${this.#describeError(error)}`,
+          );
+
+          return;
+        }
 
         if (transportAndParamsList === undefined) {
           this.#logEventError(
@@ -311,14 +340,16 @@ export class CqrsProvider {
     };
   }
 
-  #buildTransportIdentifierToHandlerConfigsMap(): Map<
-    string | symbol,
-    HandlerConfig[]
-  > {
-    const transportIdentifierToHandlerConfigsMap: Map<
-      string | symbol,
-      HandlerConfig[]
-    > = new Map();
+  /**
+   * Handler configs of each bus, by transport identifier. The sync transport
+   * of each bus receives the configs of that bus only, and every other
+   * transport receives both.
+   */
+  #buildHandlerConfigs(): Record<MessageKind, HandlerConfigsByTransport> {
+    const handlerConfigs: Record<MessageKind, HandlerConfigsByTransport> = {
+      command: new Map(),
+      event: new Map(),
+    };
 
     const commandHandlerMetadataList: CommandHandlerMetadata[] | undefined =
       getOwnReflectMetadata<CommandHandlerMetadata[]>(
@@ -327,16 +358,12 @@ export class CqrsProvider {
       );
 
     for (const metadata of commandHandlerMetadataList ?? []) {
-      this.#addHandlerConfigs(
-        transportIdentifierToHandlerConfigsMap,
-        'command',
-        {
-          handler: metadata.target,
-          message: metadata.command,
-          serviceIdentifier: metadata.serviceIdentifier,
-          transports: metadata.transports,
-        },
-      );
+      this.#addHandlerConfigs(handlerConfigs.command, 'command', {
+        handler: metadata.target,
+        message: metadata.command,
+        serviceIdentifier: metadata.serviceIdentifier,
+        transports: metadata.transports,
+      });
     }
 
     const eventHandlerMetadataList: EventHandlerMetadata[] | undefined =
@@ -346,7 +373,7 @@ export class CqrsProvider {
       );
 
     for (const metadata of eventHandlerMetadataList ?? []) {
-      this.#addHandlerConfigs(transportIdentifierToHandlerConfigsMap, 'event', {
+      this.#addHandlerConfigs(handlerConfigs.event, 'event', {
         handler: metadata.target,
         message: metadata.event,
         serviceIdentifier: metadata.serviceIdentifier,
@@ -354,18 +381,12 @@ export class CqrsProvider {
       });
     }
 
-    return transportIdentifierToHandlerConfigsMap;
+    return handlerConfigs;
   }
 
-  #describeError(error: unknown): string {
+  #describeError(error: unknown, seen: Set<unknown> = new Set()): string {
     if (error instanceof AggregateError) {
-      return [
-        error.message,
-        ...error.errors.map(
-          (innerError: unknown): string =>
-            `- ${this.#describeError(innerError)}`,
-        ),
-      ].join('\n');
+      return this.#describeAggregateError(error, seen);
     }
 
     if (error instanceof Error) {
@@ -401,27 +422,70 @@ export class CqrsProvider {
     }
   }
 
+  #describeAggregateError(error: AggregateError, seen: Set<unknown>): string {
+    if (seen.has(error)) {
+      return '[Circular]';
+    }
+
+    seen.add(error);
+
+    try {
+      return [
+        error.message,
+        ...Array.from(
+          error.errors,
+          (innerError: unknown): string =>
+            `- ${this.#describeError(innerError, seen)}`,
+        ),
+      ].join('\n');
+    } catch (_formatError: unknown) {
+      return error.stack ?? error.message;
+    }
+  }
+
+  #addTransportRoute(
+    routes: MessageRoutes,
+    // oxlint-disable-next-line typescript/no-explicit-any
+    transportProvider: TransportProvider<any>,
+    config: TransportProviderConfig<unknown>,
+  ): void {
+    let transportAndParamsList: TransportAndParams[] | undefined =
+      routes.typeToTransportAndParams.get(config.type);
+
+    if (transportAndParamsList === undefined) {
+      transportAndParamsList = [];
+
+      routes.typeToTransportAndParams.set(config.type, transportAndParamsList);
+    }
+
+    transportAndParamsList.push([transportProvider, config.params]);
+  }
+
   /**
    * Routes every message type a transport provider sends to the bus of its
-   * kind.
+   * kind. Each sync transport serves its own bus.
    */
   #fillTransportRoutes(): void {
-    for (const transportProvider of this.#transportProviders) {
+    for (const config of this.#syncCommandTransportProvider.getConfigList()) {
+      this.#addTransportRoute(
+        this.#commandRoutes,
+        this.#syncCommandTransportProvider,
+        config,
+      );
+    }
+
+    for (const config of this.#syncEventTransportProvider.getConfigList()) {
+      this.#addTransportRoute(
+        this.#eventRoutes,
+        this.#syncEventTransportProvider,
+        config,
+      );
+    }
+
+    for (const transportProvider of this.#externalTransportProviders) {
       for (const config of transportProvider.getConfigList()) {
         for (const routes of this.#findRoutes(config.type)) {
-          let transportAndParamsList: TransportAndParams[] | undefined =
-            routes.typeToTransportAndParams.get(config.type);
-
-          if (transportAndParamsList === undefined) {
-            transportAndParamsList = [];
-
-            routes.typeToTransportAndParams.set(
-              config.type,
-              transportAndParamsList,
-            );
-          }
-
-          transportAndParamsList.push([transportProvider, config.params]);
+          this.#addTransportRoute(routes, transportProvider, config);
         }
       }
     }
@@ -434,12 +498,10 @@ export class CqrsProvider {
    * send it.
    */
   #findRoutes(type: MessageType): MessageRoutes[] {
-    if (this.#commandRoutes.typeToTransportAndParams.has(type)) {
-      return [this.#commandRoutes];
-    }
+    const handlerKind: MessageKind | undefined = this.#handlerKinds.get(type);
 
-    if (this.#eventRoutes.typeToTransportAndParams.has(type)) {
-      return [this.#eventRoutes];
+    if (handlerKind !== undefined) {
+      return [this.#getRoutes(handlerKind)];
     }
 
     const isCommand: boolean =
@@ -485,48 +547,49 @@ export class CqrsProvider {
       return undefined;
     }
 
-    const mappedType: MessageType | undefined =
-      routes.identifierToType.get(identifier);
+    // The first declared type with a route answers for the identifier.
+    for (const mappedType of routes.identifierToTypes.get(identifier) ?? []) {
+      const mappedTransportAndParamsList: TransportAndParams[] | undefined =
+        this.#readTransportAndParamsList(routes, mappedType);
 
-    if (mappedType === undefined) {
-      return undefined;
+      if (mappedTransportAndParamsList !== undefined) {
+        routes.typeToTransportAndParams.set(
+          message.constructor,
+          mappedTransportAndParamsList,
+        );
+
+        return mappedTransportAndParamsList;
+      }
     }
 
-    const mappedTransportAndParamsList: TransportAndParams[] | undefined =
-      this.#readTransportAndParamsList(routes, mappedType);
-
-    if (mappedTransportAndParamsList === undefined) {
-      return undefined;
-    }
-
-    routes.typeToTransportAndParams.set(
-      message.constructor,
-      mappedTransportAndParamsList,
-    );
-
-    return mappedTransportAndParamsList;
+    return undefined;
   }
 
   async #initializeTransportProviders(
     container: Container,
-    transportIdentifierToHandlerConfigsMap: Map<
-      string | symbol,
-      HandlerConfig[]
-    >,
+    handlerConfigs: Record<MessageKind, HandlerConfigsByTransport>,
   ): Promise<void> {
-    await Promise.all(
-      this.#transportProviders.map(
+    await Promise.all([
+      this.#syncCommandTransportProvider.initialize(
+        container,
+        handlerConfigs.command.get(syncTransportIdentifier) ?? [],
+      ),
+      this.#syncEventTransportProvider.initialize(
+        container,
+        handlerConfigs.event.get(syncTransportIdentifier) ?? [],
+      ),
+      ...this.#externalTransportProviders.map(
         // oxlint-disable-next-line typescript/no-explicit-any
         async (transportProvider: TransportProvider<any>): Promise<void> => {
-          const handlerConfigs: HandlerConfig[] =
-            transportIdentifierToHandlerConfigsMap.get(
-              transportProvider.getIdentifier(),
-            ) ?? [];
+          const identifier: string | symbol = transportProvider.getIdentifier();
 
-          await transportProvider.initialize(container, handlerConfigs);
+          await transportProvider.initialize(container, [
+            ...(handlerConfigs.command.get(identifier) ?? []),
+            ...(handlerConfigs.event.get(identifier) ?? []),
+          ]);
         },
       ),
-    );
+    ]);
   }
 
   /**
@@ -598,13 +661,12 @@ export class CqrsProvider {
 
   #reportEventFailure(
     event: object,
-    // oxlint-disable-next-line typescript/no-explicit-any
-    transportProvider: TransportProvider<any>,
+    transportIdentifier: string | symbol,
     error: unknown,
   ): void {
     this.#logEventError(
       (): string =>
-        `Event ${event.constructor.name} failed on transport "${this.#stringifyTransportIdentifier(transportProvider.getIdentifier())}": ${this.#describeError(error)}`,
+        `Event ${event.constructor.name} failed on transport "${this.#stringifyTransportIdentifier(transportIdentifier)}": ${this.#describeError(error)}`,
     );
   }
 
@@ -617,7 +679,7 @@ export class CqrsProvider {
     try {
       await transportProvider.send(event, params);
     } catch (error: unknown) {
-      this.#reportEventFailure(event, transportProvider, error);
+      this.#reportEventFailure(event, transportProvider.getIdentifier(), error);
     }
   }
 
