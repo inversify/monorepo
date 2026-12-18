@@ -8,7 +8,7 @@
     "@inversifyjs/http-core": "5.10.2",
     "@inversifyjs/http-express": "5.10.2",
     "@inversifyjs/http-fastify": "5.10.2",
-    "@inversifyjs/http-hono": "5.10.2",
+    "@inversifyjs/http-hono": "6.0.0",
     "@inversifyjs/http-insights": "0.6.2",
     "@inversifyjs/http-open-api": "5.10.2",
     "@inversifyjs/http-uwebsockets": "5.10.2",
