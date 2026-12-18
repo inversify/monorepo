@@ -1,0 +1,72 @@
+name: Deploy Inversify Mintlify docs
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-inversify-mintlify-docs
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Push Inversify Mintlify docs to inversify/docs.
+    environment: CI
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/setup
+
+      # Regenerates code example snippets and fails if they differ from the
+      # committed ones, so the commit pushed below is known to be up to date.
+      # --force: a turbo cache hit would replay logs and skip that check.
+      - name: Compile source files
+        run: pnpm run build --filter @inversifyjs/inversify-mintlify-docs-site --force
+
+      - uses: webfactory/ssh-agent@e83874834305fe9a4a2997156cb26c5de65a8555 # v0.10.0
+        with:
+          ssh-private-key: ${{ secrets.MINTLIFY_DOCS_DEPLOYMENT_PRIVATE_KEY }}
+
+      - name: Push docs to inversify/docs
+        env:
+          DOCS_PACKAGE_PATH: packages/docs-mintlify
+          DOCS_REPOSITORY: git@github.com:inversify/docs.git
+        run: |
+          git config --global user.email "inversify.docs.deploy@github.com"
+          git config --global user.name "gh-actions"
+
+          target="${RUNNER_TEMP}/docs"
+          git clone --depth 1 "${DOCS_REPOSITORY}" "${target}"
+
+          # The docs repository mirrors the package: drop everything but its git metadata.
+          find "${target}" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+
+          # Export committed files only, so no build output or node_modules leaks in.
+          git archive "HEAD:${DOCS_PACKAGE_PATH}" | tar -x -C "${target}"
+
+          cd "${target}"
+
+          # Monorepo tooling, not needed by Mintlify.
+          rm -rf \
+            .lintstagedrc.json \
+            .npmignore \
+            eslint.config.mjs \
+            package.json \
+            prettier.config.mjs \
+            scripts \
+            tsconfig.json
+
+          git add --all
+
+          if git diff --cached --quiet; then
+            echo "inversify/docs is already up to date."
+            exit 0
+          fi
+
+          git commit -m "docs: sync from ${GITHUB_REPOSITORY}@${GITHUB_SHA}" \
+            -m "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}"
+          git push origin HEAD:main
