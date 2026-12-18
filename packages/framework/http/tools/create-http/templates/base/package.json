@@ -4,7 +4,7 @@
   "dependencies": {
     "@hono/node-server": "2.1.11",
     "@inversifyjs/config": "1.0.2",
-    "@inversifyjs/config-dotenv": "1.0.2",
+    "@inversifyjs/config-dotenv": "2.0.0",
     "@inversifyjs/http-core": "5.10.2",
     "@inversifyjs/http-express": "5.10.2",
     "@inversifyjs/http-fastify": "5.10.2",
