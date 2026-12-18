@@ -1,0 +1,19 @@
+---
+sidebar_position: 1
+title: Multiple databases
+---
+import multipleDatabasesSource from '@inversifyjs/db-code-examples/generated/examples/v1/multipleDatabases.ts.txt';
+import CodeBlock from '@theme/CodeBlock';
+
+# Multiple databases
+
+Load one `PrismaContainerModule` per database and give each a `clientServiceIdentifier`, so a single container can hold several clients.
+
+<CodeBlock language="typescript">{multipleDatabasesSource}</CodeBlock>
+
+## Notes
+
+- `injectPrismaClient` only resolves the client bound to the default identifier. Use `@inject(yourIdentifier)` for clients with a custom `clientServiceIdentifier`.
+- One module may keep the default identifier (the "main" database) while the others use custom ones.
+- Two modules that both leave out `clientServiceIdentifier` bind the same identifier. Resolving it then fails as ambiguous.
+- `clientServiceIdentifier` works with both `value` and `factory` options.

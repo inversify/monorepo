@@ -55,3 +55,5 @@ Generate your Prisma client after configuring a PostgreSQL `schema.prisma` (and 
 Load a `PrismaContainerModule` with `@prisma/adapter-pg`, then inject `PrismaClient` into services:
 
 <CodeBlock language="typescript">{gettingStartedSource}</CodeBlock>
+
+The client is bound to the identifier `injectPrismaClient` resolves, so `@injectPrismaClient` works with both `value` and `factory` options. To bind several clients, see [Multiple databases](../guides/multiple-databases). For all options, see the [`PrismaContainerModule` reference](../api/prisma-container-module).
