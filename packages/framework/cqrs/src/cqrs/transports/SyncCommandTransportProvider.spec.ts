@@ -414,6 +414,7 @@ describe(SyncCommandTransportProvider, () => {
 
     describe('when called with a type that has no handler, and the message carries a registered identifier', () => {
       let errorFixture: unknown;
+      let handlerFixture: ReserveStockHandler;
       let transportProvider: SyncCommandTransportProvider;
 
       beforeAll(async () => {
@@ -422,12 +423,18 @@ describe(SyncCommandTransportProvider, () => {
         })
         class UnmappedReserveStock {}
 
+        handlerFixture = new ReserveStockHandler();
+
+        const container: Container = new Container();
+
+        container.bind(ReserveStockHandler).toConstantValue(handlerFixture);
+
         transportProvider = new SyncCommandTransportProvider();
 
-        await transportProvider.initialize(new Container(), [
+        await transportProvider.initialize(container, [
           buildHandlerConfig({
             handler: ReserveStockHandler,
-            messageIdentifier: 'stock.release',
+            messageIdentifier: 'stock.reserve',
             messageType: ReleaseStock,
             serviceIdentifier: undefined,
           }),
@@ -448,6 +455,10 @@ describe(SyncCommandTransportProvider, () => {
         expect((errorFixture as Error).message).toBe(
           'No handler found for message UnmappedReserveStock',
         );
+      });
+
+      it('should not run the handler of the identifier', () => {
+        expect(handlerFixture.executedCommand).toBeUndefined();
       });
 
       it('should keep the registered command list', () => {

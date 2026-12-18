@@ -485,6 +485,48 @@ describe(Amqp1Dot0TransportProvider, () => {
         });
       });
     });
+
+    describe('having two message types published to the same address', () => {
+      let providerSetup: ProviderSetup;
+
+      beforeAll(async () => {
+        providerSetup = buildProvider({
+          connections: [buildConnectionConfig('primary')],
+        });
+
+        await providerSetup.provider.initialize(new Container(), [
+          createOrderOnPrimary(),
+          buildHandlerConfig({
+            address: 'orders.create',
+            connectionIdentifier: 'primary',
+            handler: CancelOrderHandler,
+            messageType: CancelOrder,
+          }),
+        ]);
+      });
+
+      afterAll(async () => {
+        await providerSetup.provider.close();
+
+        vitest.clearAllMocks();
+      });
+
+      describe('when called', () => {
+        let result: TransportProviderConfig<Amqp1Dot0TransportParams>[];
+
+        beforeAll(() => {
+          result = Array.from(providerSetup.provider.getConfigList());
+        });
+
+        it('should share one params object between both types', () => {
+          expect(result.map(({ type }) => type)).toStrictEqual([
+            CreateOrder,
+            CancelOrder,
+          ]);
+          expect(result[0]?.params).toBe(result[1]?.params);
+        });
+      });
+    });
   });
 
   describe('.initialize', () => {

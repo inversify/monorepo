@@ -170,6 +170,49 @@ describe(SyncTransportProvider, () => {
     });
   });
 
+  describe('.getConfigList (shared identifier)', () => {
+    describe('having handlers for two types sharing an identifier', () => {
+      describe('when called', () => {
+        let result: unknown;
+
+        beforeAll(async () => {
+          const transportProvider: SyncTransportProviderFixture =
+            new SyncTransportProviderFixture();
+
+          await transportProvider.initialize(new Container(), [
+            buildHandlerConfig({
+              handler: ReserveStockHandler,
+              messageIdentifier: 'stock',
+              messageType: ReserveStock,
+              serviceIdentifier: undefined,
+            }),
+            buildHandlerConfig({
+              handler: UnusedHandler,
+              messageIdentifier: 'stock',
+              messageType: ReleaseStock,
+              serviceIdentifier: undefined,
+            }),
+          ]);
+
+          result = Array.from(transportProvider.getConfigList());
+        });
+
+        it('should return the first type of the group as the params of both', () => {
+          expect(result).toStrictEqual([
+            {
+              params: ReserveStock,
+              type: ReserveStock,
+            },
+            {
+              params: ReserveStock,
+              type: ReleaseStock,
+            },
+          ]);
+        });
+      });
+    });
+  });
+
   describe('.initialize', () => {
     describe('when called, and initialize() was already called', () => {
       let errorFixture: unknown;

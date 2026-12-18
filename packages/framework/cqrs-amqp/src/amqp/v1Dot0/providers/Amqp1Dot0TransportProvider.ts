@@ -506,6 +506,8 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
       Map<string, ServiceIdentifier[]>
     > = new Map();
     const outboundRouteKeys: Set<string> = new Set();
+    // Types published to the same address share one params object.
+    const outboundParams: Map<string, Amqp1Dot0TransportParams> = new Map();
     // oxlint-disable-next-line typescript/no-unsafe-function-type
     const messageTypeIds: Map<Function, number> = new Map();
     const connectionIds: Map<string | symbol, number> = new Map();
@@ -537,20 +539,32 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
         connectionIds,
         declaration.connectionIdentifier,
       );
-      const outboundRouteKey: string = JSON.stringify([
-        messageTypeId,
+      const destinationKey: string = JSON.stringify([
         connectionId,
         declaration.address,
+      ]);
+      const outboundRouteKey: string = JSON.stringify([
+        messageTypeId,
+        destinationKey,
       ]);
 
       if (!outboundRouteKeys.has(outboundRouteKey)) {
         outboundRouteKeys.add(outboundRouteKey);
 
-        this.#outboundRoutes.push({
-          params: {
+        let params: Amqp1Dot0TransportParams | undefined =
+          outboundParams.get(destinationKey);
+
+        if (params === undefined) {
+          params = {
             address: declaration.address,
             connectionIdentifier: declaration.connectionIdentifier,
-          },
+          };
+
+          outboundParams.set(destinationKey, params);
+        }
+
+        this.#outboundRoutes.push({
+          params,
           type: config.message.type,
         });
       }

@@ -149,6 +149,8 @@ export class CqrsProvider {
     await this.#initializeTransportProviders(container, handlerConfigs);
 
     this.#fillTransportRoutes();
+    this.#mergeIdentifierRoutes(this.#commandRoutes);
+    this.#mergeIdentifierRoutes(this.#eventRoutes);
     this.#registerQueryHandlers();
     this.#commandBus = this.#buildCommandBus();
     this.#eventBus = this.#buildEventBus();
@@ -184,20 +186,9 @@ export class CqrsProvider {
           `Identifier "${String(identifier)}" cannot be used both by a command and by an event`,
         );
       }
-
-      let types: MessageType[] | undefined =
-        routes.identifierToTypes.get(identifier);
-
-      if (types === undefined) {
-        types = [];
-
-        routes.identifierToTypes.set(identifier, types);
-      }
-
-      if (!types.includes(entry.message)) {
-        types.push(entry.message);
-      }
     }
+
+    this.#addIdentifierType(routes, identifier, entry.message);
 
     if (!routes.typeToTransportAndParams.has(entry.message)) {
       routes.typeToTransportAndParams.set(entry.message, []);
@@ -384,9 +375,12 @@ export class CqrsProvider {
     return handlerConfigs;
   }
 
-  #describeError(error: unknown, seen: Set<unknown> = new Set()): string {
+  #describeError(
+    error: unknown,
+    ancestors: Set<AggregateError> = new Set(),
+  ): string {
     if (error instanceof AggregateError) {
-      return this.#describeAggregateError(error, seen);
+      return this.#describeAggregateError(error, ancestors);
     }
 
     if (error instanceof Error) {
@@ -422,12 +416,19 @@ export class CqrsProvider {
     }
   }
 
-  #describeAggregateError(error: AggregateError, seen: Set<unknown>): string {
-    if (seen.has(error)) {
+  /**
+   * `ancestors` holds the errors being expanded, so only an error containing
+   * itself is cut. An error listed twice is expanded twice.
+   */
+  #describeAggregateError(
+    error: AggregateError,
+    ancestors: Set<AggregateError>,
+  ): string {
+    if (ancestors.has(error)) {
       return '[Circular]';
     }
 
-    seen.add(error);
+    ancestors.add(error);
 
     try {
       return [
@@ -435,11 +436,13 @@ export class CqrsProvider {
         ...Array.from(
           error.errors,
           (innerError: unknown): string =>
-            `- ${this.#describeError(innerError, seen)}`,
+            `- ${this.#describeError(innerError, ancestors)}`,
         ),
       ].join('\n');
     } catch (_formatError: unknown) {
       return error.stack ?? error.message;
+    } finally {
+      ancestors.delete(error);
     }
   }
 
@@ -504,24 +507,52 @@ export class CqrsProvider {
       return [this.#getRoutes(handlerKind)];
     }
 
-    const isCommand: boolean =
-      getOwnReflectMetadata<CommandMetadata>(
-        type,
-        commandMetadataReflectKey,
-      ) !== undefined;
-    const isEvent: boolean =
-      getOwnReflectMetadata<EventMetadata>(type, eventMetadataReflectKey) !==
-      undefined;
+    const commandMetadata: CommandMetadata | undefined =
+      getOwnReflectMetadata<CommandMetadata>(type, commandMetadataReflectKey);
+    const eventMetadata: EventMetadata | undefined =
+      getOwnReflectMetadata<EventMetadata>(type, eventMetadataReflectKey);
 
-    if (isCommand && !isEvent) {
+    // A type sent without local handlers is still the message its
+    // identifier names.
+    this.#addIdentifierType(
+      this.#commandRoutes,
+      commandMetadata?.identifier,
+      type,
+    );
+    this.#addIdentifierType(this.#eventRoutes, eventMetadata?.identifier, type);
+
+    if (commandMetadata !== undefined && eventMetadata === undefined) {
       return [this.#commandRoutes];
     }
 
-    if (isEvent && !isCommand) {
+    if (eventMetadata !== undefined && commandMetadata === undefined) {
       return [this.#eventRoutes];
     }
 
     return [this.#commandRoutes, this.#eventRoutes];
+  }
+
+  #addIdentifierType(
+    routes: MessageRoutes,
+    identifier: string | symbol | undefined,
+    type: MessageType,
+  ): void {
+    if (identifier === undefined) {
+      return;
+    }
+
+    let types: MessageType[] | undefined =
+      routes.identifierToTypes.get(identifier);
+
+    if (types === undefined) {
+      types = [];
+
+      routes.identifierToTypes.set(identifier, types);
+    }
+
+    if (!types.includes(type)) {
+      types.push(type);
+    }
   }
 
   #getRoutes(kind: MessageKind): MessageRoutes {
@@ -547,22 +578,59 @@ export class CqrsProvider {
       return undefined;
     }
 
-    // The first declared type with a route answers for the identifier.
-    for (const mappedType of routes.identifierToTypes.get(identifier) ?? []) {
-      const mappedTransportAndParamsList: TransportAndParams[] | undefined =
-        this.#readTransportAndParamsList(routes, mappedType);
+    // Types declaring an identifier share one merged list, so any of them
+    // answers for an alias.
+    const mappedType: MessageType | undefined =
+      routes.identifierToTypes.get(identifier)?.[0];
 
-      if (mappedTransportAndParamsList !== undefined) {
-        routes.typeToTransportAndParams.set(
-          message.constructor,
-          mappedTransportAndParamsList,
-        );
-
-        return mappedTransportAndParamsList;
-      }
+    if (mappedType === undefined) {
+      return undefined;
     }
 
-    return undefined;
+    const mappedTransportAndParamsList: TransportAndParams[] | undefined =
+      this.#readTransportAndParamsList(routes, mappedType);
+
+    if (mappedTransportAndParamsList === undefined) {
+      return undefined;
+    }
+
+    routes.typeToTransportAndParams.set(
+      message.constructor,
+      mappedTransportAndParamsList,
+    );
+
+    return mappedTransportAndParamsList;
+  }
+
+  /**
+   * An identifier names one message: every type declaring it is sent to the
+   * destinations of all of them, once per destination. Types sharing a
+   * destination share its params.
+   */
+  #mergeIdentifierRoutes(routes: MessageRoutes): void {
+    for (const types of routes.identifierToTypes.values()) {
+      const mergedTransportAndParamsList: TransportAndParams[] = [];
+
+      for (const type of types) {
+        for (const transportAndParams of routes.typeToTransportAndParams.get(
+          type,
+        ) ?? []) {
+          if (
+            !mergedTransportAndParamsList.some(
+              ([transportProvider, params]: TransportAndParams): boolean =>
+                transportProvider === transportAndParams[0] &&
+                Object.is(params, transportAndParams[1]),
+            )
+          ) {
+            mergedTransportAndParamsList.push(transportAndParams);
+          }
+        }
+      }
+
+      for (const type of types) {
+        routes.typeToTransportAndParams.set(type, mergedTransportAndParamsList);
+      }
+    }
   }
 
   async #initializeTransportProviders(
@@ -653,7 +721,17 @@ export class CqrsProvider {
     }
 
     try {
-      this.#logger.error(buildMessage());
+      // A logger may be async despite its type: its rejection is dropped too.
+      const logError: (message: string) => unknown = this.#logger.error.bind(
+        this.#logger,
+      );
+      const result: unknown = logError(buildMessage());
+
+      if (isPromise(result)) {
+        result.catch((): void => {
+          // Nowhere left to report it.
+        });
+      }
     } catch (_loggerError: unknown) {
       // Nowhere left to report it.
     }

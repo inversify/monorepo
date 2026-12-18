@@ -16,8 +16,8 @@ export const syncTransportIdentifier: symbol = Symbol.for(
 );
 
 /**
- * The sync transport is sent the type the bus selected, so an alias class
- * reaches the handlers of that type whatever identifiers it carries.
+ * The handler group to run: the first registered type of the group. Types
+ * sharing an identifier share one group, so they share these params.
  */
 // oxlint-disable-next-line typescript/no-unsafe-function-type
 export type SyncTransportParams = Function;
@@ -41,10 +41,25 @@ export abstract class SyncTransportProvider implements TransportProvider<SyncTra
     TransportProviderConfig<SyncTransportParams>
   > {
     const configList: TransportProviderConfig<SyncTransportParams>[] = [];
+    const groupTypes: Map<ServiceIdentifier[], SyncTransportParams> = new Map();
 
     for (const type of this.#messageHandlerRouter.getRegisteredTypes()) {
+      const group: ServiceIdentifier[] | undefined =
+        this.#messageHandlerRouter.routeType(type);
+
+      let groupType: SyncTransportParams | undefined =
+        group === undefined ? undefined : groupTypes.get(group);
+
+      if (groupType === undefined) {
+        groupType = type;
+
+        if (group !== undefined) {
+          groupTypes.set(group, groupType);
+        }
+      }
+
       configList.push({
-        params: type,
+        params: groupType,
         type,
       });
     }

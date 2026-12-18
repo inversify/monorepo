@@ -1224,6 +1224,183 @@ describe(CqrsProvider, () => {
         });
       });
 
+      describe('having two command types sharing an identifier on different transports', () => {
+        let aliasFixture: object;
+        let reserveStockFixture: ReserveStock;
+        let amqpTransportProviderMock: Mocked<TransportProvider<string>>;
+        let auditTransportProviderMock: Mocked<TransportProvider<string>>;
+
+        beforeAll(async () => {
+          class AliasReserveStock {}
+
+          aliasFixture = new AliasReserveStock();
+          reserveStockFixture = new ReserveStock();
+          amqpTransportProviderMock = buildTransportProviderMock('amqp');
+          auditTransportProviderMock = buildTransportProviderMock('audit');
+          amqpTransportProviderMock.getConfigList.mockReturnValue([
+            {
+              params: 'stock',
+              type: ReserveStock,
+            },
+            {
+              params: 'stock',
+              type: ReleaseStock,
+            },
+          ]);
+          auditTransportProviderMock.getConfigList.mockReturnValue([
+            {
+              params: 'stock-audit',
+              type: ReleaseStock,
+            },
+          ]);
+          amqpTransportProviderMock.send.mockResolvedValue(undefined);
+          auditTransportProviderMock.send.mockResolvedValue(undefined);
+
+          vitest
+            .mocked(getOwnReflectMetadata)
+            .mockReturnValueOnce([
+              {
+                command: ReserveStock,
+                serviceIdentifier: undefined,
+                target: ReserveStockHandler,
+                transports: [
+                  {
+                    identifier: 'amqp',
+                  },
+                ],
+              },
+              {
+                command: ReleaseStock,
+                serviceIdentifier: undefined,
+                target: ReleaseStockHandler,
+                transports: [
+                  {
+                    identifier: 'amqp',
+                  },
+                  {
+                    identifier: 'audit',
+                  },
+                ],
+              },
+            ])
+            .mockReturnValueOnce({
+              identifier: 'stock',
+            })
+            .mockReturnValueOnce({
+              identifier: 'stock',
+            })
+            .mockReturnValueOnce(undefined)
+            .mockReturnValueOnce(undefined)
+            .mockReturnValueOnce({
+              identifier: 'stock',
+            });
+
+          const provider: CqrsProvider = new CqrsProvider([
+            amqpTransportProviderMock,
+            auditTransportProviderMock,
+          ]);
+
+          await provider.provide(new Container());
+          await provider.getCommandBus().send(aliasFixture);
+          await provider.getCommandBus().send(reserveStockFixture);
+        });
+
+        afterAll(() => {
+          amqpTransportProviderMock.send.mockReset();
+          auditTransportProviderMock.send.mockReset();
+          vitest.clearAllMocks();
+        });
+
+        it('should send each message once to each destination of the identifier', () => {
+          expect(amqpTransportProviderMock.send.mock.calls).toStrictEqual([
+            [aliasFixture, 'stock'],
+            [reserveStockFixture, 'stock'],
+          ]);
+          expect(auditTransportProviderMock.send.mock.calls).toStrictEqual([
+            [aliasFixture, 'stock-audit'],
+            [reserveStockFixture, 'stock-audit'],
+          ]);
+        });
+      });
+
+      describe('having a command type sent by a transport without local handlers, sharing an identifier with a handled type', () => {
+        let amqpTransportProviderMock: Mocked<TransportProvider<string>>;
+        let auditTransportProviderMock: Mocked<TransportProvider<string>>;
+        let releaseStockFixture: ReleaseStock;
+        let reserveStockFixture: ReserveStock;
+
+        beforeAll(async () => {
+          releaseStockFixture = new ReleaseStock();
+          reserveStockFixture = new ReserveStock();
+          amqpTransportProviderMock = buildTransportProviderMock('amqp');
+          auditTransportProviderMock = buildTransportProviderMock('audit');
+          amqpTransportProviderMock.getConfigList.mockReturnValue([
+            {
+              params: 'stock',
+              type: ReserveStock,
+            },
+          ]);
+          auditTransportProviderMock.getConfigList.mockReturnValue([
+            {
+              params: 'stock-audit',
+              type: ReleaseStock,
+            },
+          ]);
+          amqpTransportProviderMock.send.mockResolvedValue(undefined);
+          auditTransportProviderMock.send.mockResolvedValue(undefined);
+
+          vitest
+            .mocked(getOwnReflectMetadata)
+            .mockReturnValueOnce([
+              {
+                command: ReserveStock,
+                serviceIdentifier: undefined,
+                target: ReserveStockHandler,
+                transports: [
+                  {
+                    identifier: 'amqp',
+                  },
+                ],
+              },
+            ])
+            .mockReturnValueOnce({
+              identifier: 'stock',
+            })
+            .mockReturnValueOnce(undefined)
+            .mockReturnValueOnce({
+              identifier: 'stock',
+            })
+            .mockReturnValueOnce(undefined)
+            .mockReturnValueOnce(undefined);
+
+          const provider: CqrsProvider = new CqrsProvider([
+            amqpTransportProviderMock,
+            auditTransportProviderMock,
+          ]);
+
+          await provider.provide(new Container());
+          await provider.getCommandBus().send(reserveStockFixture);
+          await provider.getCommandBus().send(releaseStockFixture);
+        });
+
+        afterAll(() => {
+          amqpTransportProviderMock.send.mockReset();
+          auditTransportProviderMock.send.mockReset();
+          vitest.clearAllMocks();
+        });
+
+        it('should send both types to every destination of the identifier', () => {
+          expect(amqpTransportProviderMock.send.mock.calls).toStrictEqual([
+            [reserveStockFixture, 'stock'],
+            [releaseStockFixture, 'stock'],
+          ]);
+          expect(auditTransportProviderMock.send.mock.calls).toStrictEqual([
+            [reserveStockFixture, 'stock-audit'],
+            [releaseStockFixture, 'stock-audit'],
+          ]);
+        });
+      });
+
       describe('having two command types sharing an identifier, the first one without a route', () => {
         let messageFixture: object;
         let transportProviderMock: Mocked<TransportProvider<string>>;
@@ -1970,6 +2147,70 @@ describe(CqrsProvider, () => {
 
         it('should not throw the logger error', () => {
           expect(errorFixture).toBeUndefined();
+        });
+      });
+
+      describe('having no event handler for the event and a logger that rejects', () => {
+        let loggedMessages: string[];
+        let unhandledRejections: unknown[];
+
+        beforeAll(async () => {
+          loggedMessages = [];
+          unhandledRejections = [];
+
+          const onUnhandledRejection: (reason: unknown) => void = (
+            reason: unknown,
+          ): void => {
+            unhandledRejections.push(reason);
+          };
+
+          // A plain async function, not a vitest mock: a mock handles the
+          // promises it returns. It is typed as the sync Logger it implements.
+          const loggerFixture: Logger = {
+            ...buildLoggerMock(),
+            // oxlint-disable-next-line typescript/no-misused-promises
+            error: async (message: string): Promise<void> => {
+              loggedMessages.push(message);
+
+              throw new Error('logger failed');
+            },
+          };
+
+          vitest
+            .mocked(getOwnReflectMetadata)
+            .mockReturnValueOnce(undefined)
+            .mockReturnValueOnce(undefined);
+
+          const provider: CqrsProvider = new CqrsProvider([], {
+            logger: loggerFixture,
+          });
+
+          await provider.provide(new Container());
+
+          process.on('unhandledRejection', onUnhandledRejection);
+
+          try {
+            provider.getEventBus().send(new StockReserved('sku-1'));
+
+            await waitForEventHandlers();
+            await waitForEventHandlers();
+          } finally {
+            process.off('unhandledRejection', onUnhandledRejection);
+          }
+        });
+
+        afterAll(() => {
+          vitest.clearAllMocks();
+        });
+
+        it('should call the logger', () => {
+          expect(loggedMessages).toStrictEqual([
+            'No transport provider found for event StockReserved',
+          ]);
+        });
+
+        it('should drop the logger rejection', () => {
+          expect(unhandledRejections).toStrictEqual([]);
         });
       });
 
@@ -2998,6 +3239,72 @@ describe(CqrsProvider, () => {
         it('should log the error with the cycle cut', () => {
           expect(loggerMock.error).toHaveBeenCalledExactlyOnceWith(
             'Event StockReserved failed on transport "amqp": publish failed\n- [Circular]',
+          );
+        });
+      });
+
+      describe('when called, and transportProvider.send() rejects with an AggregateError listing one error twice', () => {
+        let loggerMock: Mocked<Logger>;
+
+        beforeAll(async () => {
+          loggerMock = buildLoggerMock();
+
+          const innerError: AggregateError = new AggregateError(
+            [],
+            'inner failed',
+          );
+
+          const transportProviderMock: Mocked<TransportProvider<string>> =
+            buildTransportProviderMock('amqp');
+
+          transportProviderMock.getConfigList.mockReturnValue([
+            {
+              params: 'stock-events',
+              type: StockReserved,
+            },
+          ]);
+          transportProviderMock.send.mockRejectedValueOnce(
+            new AggregateError([innerError, innerError], 'publish failed'),
+          );
+
+          vitest
+            .mocked(getOwnReflectMetadata)
+            .mockReturnValueOnce(undefined)
+            .mockReturnValueOnce([
+              {
+                event: StockReserved,
+                serviceIdentifier: undefined,
+                target: StockReservedHandler,
+                transports: [
+                  {
+                    identifier: 'amqp',
+                  },
+                ],
+              },
+            ])
+            .mockReturnValueOnce(undefined);
+
+          const provider: CqrsProvider = new CqrsProvider(
+            [transportProviderMock],
+            {
+              logger: loggerMock,
+            },
+          );
+
+          await provider.provide(new Container());
+
+          provider.getEventBus().send(new StockReserved('sku-1'));
+
+          await waitForEventHandlers();
+        });
+
+        afterAll(() => {
+          vitest.clearAllMocks();
+        });
+
+        it('should expand both entries', () => {
+          expect(loggerMock.error).toHaveBeenCalledExactlyOnceWith(
+            'Event StockReserved failed on transport "amqp": publish failed\n- inner failed\n- inner failed',
           );
         });
       });

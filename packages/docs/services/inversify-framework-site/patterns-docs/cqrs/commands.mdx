@@ -24,7 +24,7 @@ Every handler starts at once, and `send()` waits until all of them settle. When 
 
 ## Identifier
 
-The bus selects handlers by the command's class. `@Command({ identifier })` also registers a name. A different class that carries the same identifier resolves to the handlers registered for that name:
+The bus selects handlers by the command's class. `@Command({ identifier })` also names the message: every class carrying the same identifier is the same command. Sending any of them reaches every handler registered for any of them, each on its own transport. A destination shared by several classes receives the message once:
 
 <CodeBlock language="typescript">{commandIdentifierSource}</CodeBlock>
 
