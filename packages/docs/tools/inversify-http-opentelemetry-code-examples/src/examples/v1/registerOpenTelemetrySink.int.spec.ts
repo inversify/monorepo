@@ -2,11 +2,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { trace } from '@opentelemetry/api';
 import {
-  BasicTracerProvider,
   InMemorySpanExporter,
   type ReadableSpan,
   SimpleSpanProcessor,
-} from '@opentelemetry/sdk-trace-base';
+  TracerProvider,
+} from '@opentelemetry/sdk-trace';
 import { type Hono } from 'hono';
 import { Container } from 'inversify';
 
@@ -15,12 +15,16 @@ import { buildApplication } from './registerOpenTelemetrySink.js';
 describe('registerOpenTelemetrySink', () => {
   let application: Hono;
   let exporter: InMemorySpanExporter;
-  let provider: BasicTracerProvider;
+  let provider: TracerProvider;
 
   beforeAll(async () => {
     exporter = new InMemorySpanExporter();
-    provider = new BasicTracerProvider({
-      spanProcessors: [new SimpleSpanProcessor(exporter)],
+    provider = new TracerProvider({
+      spanProcessors: [
+        new SimpleSpanProcessor({
+          exporter,
+        }),
+      ],
     });
     trace.setGlobalTracerProvider(provider);
 
