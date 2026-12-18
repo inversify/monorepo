@@ -3,7 +3,7 @@
   "description": "Dependency version catalog for apps scaffolded by @inversifyjs/create-http. Renovate updates this file; the CLI composes a subset into generated package.json files based on the selected recipe.",
   "dependencies": {
     "@hono/node-server": "2.1.11",
-    "@inversifyjs/config": "1.0.2",
+    "@inversifyjs/config": "2.0.0",
     "@inversifyjs/config-dotenv": "1.0.2",
     "@inversifyjs/http-core": "5.10.2",
     "@inversifyjs/http-express": "5.10.2",
