@@ -3307,6 +3307,154 @@ describe(CqrsProvider, () => {
             'Event StockReserved failed on transport "amqp": publish failed\n- inner failed\n- inner failed',
           );
         });
+
+        describe('when called, and transportProvider.send() rejects with an AggregateError of 102 entries', () => {
+          let loggerMock: Mocked<Logger>;
+
+          beforeAll(async () => {
+            loggerMock = buildLoggerMock();
+
+            const errorFixture: AggregateError = new AggregateError(
+              Array.from({ length: 102 }, (_: unknown, index: number): string =>
+                String(index),
+              ),
+              'publish failed',
+            );
+
+            const transportProviderMock: Mocked<TransportProvider<string>> =
+              buildTransportProviderMock('amqp');
+
+            transportProviderMock.getConfigList.mockReturnValue([
+              {
+                params: 'stock-events',
+                type: StockReserved,
+              },
+            ]);
+            transportProviderMock.send.mockRejectedValueOnce(errorFixture);
+
+            vitest
+              .mocked(getOwnReflectMetadata)
+              .mockReturnValueOnce(undefined)
+              .mockReturnValueOnce([
+                {
+                  event: StockReserved,
+                  serviceIdentifier: undefined,
+                  target: StockReservedHandler,
+                  transports: [
+                    {
+                      identifier: 'amqp',
+                    },
+                  ],
+                },
+              ])
+              .mockReturnValueOnce(undefined);
+
+            const provider: CqrsProvider = new CqrsProvider(
+              [transportProviderMock],
+              {
+                logger: loggerMock,
+              },
+            );
+
+            await provider.provide(new Container());
+
+            provider.getEventBus().send(new StockReserved('sku-1'));
+
+            await waitForEventHandlers();
+          });
+
+          afterAll(() => {
+            vitest.clearAllMocks();
+          });
+
+          it('should expand 100 entries and count the rest', () => {
+            const expectedEntries: string[] = Array.from(
+              { length: 100 },
+              (_: unknown, index: number): string => `- ${String(index)}`,
+            );
+
+            expect(loggerMock.error).toHaveBeenCalledExactlyOnceWith(
+              [
+                'Event StockReserved failed on transport "amqp": publish failed',
+                ...expectedEntries,
+                '- ... 2 more not shown',
+              ].join('\n'),
+            );
+          });
+        });
+
+        describe('when called, and transportProvider.send() rejects with 30 nested AggregateErrors each listing the next one twice', () => {
+          let loggerMock: Mocked<Logger>;
+
+          beforeAll(async () => {
+            loggerMock = buildLoggerMock();
+
+            let errorFixture: AggregateError = new AggregateError([], 'leaf');
+
+            for (let level: number = 0; level < 30; ++level) {
+              errorFixture = new AggregateError(
+                [errorFixture, errorFixture],
+                `level ${String(level)}`,
+              );
+            }
+
+            const transportProviderMock: Mocked<TransportProvider<string>> =
+              buildTransportProviderMock('amqp');
+
+            transportProviderMock.getConfigList.mockReturnValue([
+              {
+                params: 'stock-events',
+                type: StockReserved,
+              },
+            ]);
+            transportProviderMock.send.mockRejectedValueOnce(errorFixture);
+
+            vitest
+              .mocked(getOwnReflectMetadata)
+              .mockReturnValueOnce(undefined)
+              .mockReturnValueOnce([
+                {
+                  event: StockReserved,
+                  serviceIdentifier: undefined,
+                  target: StockReservedHandler,
+                  transports: [
+                    {
+                      identifier: 'amqp',
+                    },
+                  ],
+                },
+              ])
+              .mockReturnValueOnce(undefined);
+
+            const provider: CqrsProvider = new CqrsProvider(
+              [transportProviderMock],
+              {
+                logger: loggerMock,
+              },
+            );
+
+            await provider.provide(new Container());
+
+            provider.getEventBus().send(new StockReserved('sku-1'));
+
+            await waitForEventHandlers();
+          });
+
+          afterAll(() => {
+            vitest.clearAllMocks();
+          });
+
+          it('should log a bounded description', () => {
+            expect(loggerMock.error).toHaveBeenCalledTimes(1);
+
+            const [message]: [string, ...unknown[]] = loggerMock.error.mock
+              .calls[0] as [string, ...unknown[]];
+
+            // One header, 100 entries, and at most one count per level.
+            expect(message.split('\n').length).toBeLessThanOrEqual(131);
+            expect(message).toContain('more not shown');
+          });
+        });
       });
     });
   });

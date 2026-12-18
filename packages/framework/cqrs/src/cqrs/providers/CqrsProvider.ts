@@ -40,6 +40,15 @@ type MessageKind = 'command' | 'event';
 
 type HandlerConfigsByTransport = Map<string | symbol, HandlerConfig[]>;
 
+// Most AggregateError entries one log line expands, nested ones included.
+const MAX_DESCRIBED_ERROR_ENTRIES: number = 100;
+
+interface ErrorDescriptionContext {
+  // The errors being expanded: only these are cycles.
+  readonly ancestors: Set<AggregateError>;
+  remainingEntries: number;
+}
+
 interface MessageHandlerEntry {
   readonly handler: MessageType;
   readonly message: MessageType;
@@ -377,10 +386,13 @@ export class CqrsProvider {
 
   #describeError(
     error: unknown,
-    ancestors: Set<AggregateError> = new Set(),
+    context: ErrorDescriptionContext = {
+      ancestors: new Set(),
+      remainingEntries: MAX_DESCRIBED_ERROR_ENTRIES,
+    },
   ): string {
     if (error instanceof AggregateError) {
-      return this.#describeAggregateError(error, ancestors);
+      return this.#describeAggregateError(error, context);
     }
 
     if (error instanceof Error) {
@@ -417,32 +429,43 @@ export class CqrsProvider {
   }
 
   /**
-   * `ancestors` holds the errors being expanded, so only an error containing
-   * itself is cut. An error listed twice is expanded twice.
+   * Only an error containing itself is cut as `[Circular]`. An error listed
+   * twice is expanded twice, so a shared error graph could expand
+   * exponentially: entries past the budget are counted, not expanded.
    */
   #describeAggregateError(
     error: AggregateError,
-    ancestors: Set<AggregateError>,
+    context: ErrorDescriptionContext,
   ): string {
-    if (ancestors.has(error)) {
+    if (context.ancestors.has(error)) {
       return '[Circular]';
     }
 
-    ancestors.add(error);
+    context.ancestors.add(error);
 
     try {
-      return [
-        error.message,
-        ...Array.from(
-          error.errors,
-          (innerError: unknown): string =>
-            `- ${this.#describeError(innerError, ancestors)}`,
-        ),
-      ].join('\n');
+      const innerErrors: unknown[] = Array.from(error.errors);
+      const lines: string[] = [error.message];
+
+      for (const [index, innerError] of innerErrors.entries()) {
+        if (context.remainingEntries === 0) {
+          lines.push(
+            `- ... ${String(innerErrors.length - index)} more not shown`,
+          );
+
+          break;
+        }
+
+        --context.remainingEntries;
+
+        lines.push(`- ${this.#describeError(innerError, context)}`);
+      }
+
+      return lines.join('\n');
     } catch (_formatError: unknown) {
       return error.stack ?? error.message;
     } finally {
-      ancestors.delete(error);
+      context.ancestors.delete(error);
     }
   }
 
