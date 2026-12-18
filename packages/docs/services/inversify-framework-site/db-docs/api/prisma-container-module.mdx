@@ -1,0 +1,46 @@
+---
+sidebar_position: 1
+title: PrismaContainerModule
+---
+
+# PrismaContainerModule
+
+`PrismaContainerModule` binds a Prisma 7 client into the container using a driver adapter.
+
+```typescript
+new PrismaContainerModule({
+  adapter: { build: (options) => new PrismaPg(options) },
+  options: { value: { connectionString: '...' } },
+  PrismaClient,
+});
+```
+
+## Module options
+
+| Property | Type | Required | Description |
+| --- | --- | --- | --- |
+| `adapter` | `{ build: (options: TOptions) => SqlDriverAdapterFactory }` | yes | Builds the Prisma driver adapter factory from `options`. |
+| `PrismaClient` | `Newable` | yes | The generated Prisma client class. |
+| `options` | `value` or `factory` variant | yes | See [client options](#client-options). |
+
+## Client options
+
+| Property | Type | Required | Description |
+| --- | --- | --- | --- |
+| `value` | `TOptions` | one of `value` / `factory` | Options passed to `adapter.build`. The client is created when the module loads and bound as a constant value. |
+| `factory` | `(...args) => TOptions \| Promise<TOptions>` | one of `value` / `factory` | Builds the options from injected dependencies. The client is bound as a resolved value. |
+| `params` | `MapToResolvedValueInjectOptions<Parameters<TFactory>>` | with `factory` | Dependencies injected into `factory`. |
+| `clientServiceIdentifier` | `ServiceIdentifier` | no | Service identifier the client is bound to. Defaults to the one `injectPrismaClient` uses. |
+
+When `clientServiceIdentifier` is omitted, the client is always injectable with `@injectPrismaClient`, whether `value` or `factory` is used.
+
+To bind several clients in one container, see [Multiple databases](../guides/multiple-databases.mdx).
+
+## Migration
+
+Earlier versions bound the client to the `PrismaClient` class when `value` options were used, so `@injectPrismaClient` only worked with `factory` options.
+
+Code that injects the client with `@inject(PrismaClient)` (the generated class) while using `value` options must either:
+
+- switch to `@injectPrismaClient`, or
+- set `clientServiceIdentifier: PrismaClient` to keep the previous identifier.
