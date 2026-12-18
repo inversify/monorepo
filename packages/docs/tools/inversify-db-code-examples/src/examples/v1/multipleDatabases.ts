@@ -69,6 +69,6 @@ export async function bootstrap(): Promise<ReportService> {
 
   container.bind(ReportService).toSelf();
 
-  return container.get(ReportService);
+  return container.getAsync(ReportService);
 }
 // End-example
