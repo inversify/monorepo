@@ -30,9 +30,9 @@
     "@docusaurus/types": "3.10.2",
     "@inversifyjs/foundation-oxfmt-config": "workspace:*",
     "@inversifyjs/foundation-oxlint-config": "workspace:*",
-    "@types/react": "19.3.3",
-    "oxfmt": "0.82.0",
-    "oxlint": "1.97.0",
+    "@types/react": "19.3.4",
+    "oxfmt": "0.83.0",
+    "oxlint": "1.98.0",
     "oxlint-tsgolint": "7.0.2009",
     "typescript": "7.0.2"
   },

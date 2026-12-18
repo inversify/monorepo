@@ -4,7 +4,7 @@
   "description": "Common scripts for monorepo packages",
   "devDependencies": {
     "@inversifyjs/foundation-oxfmt-config": "workspace:*",
-    "oxfmt": "0.82.0"
+    "oxfmt": "0.83.0"
   },
   "repository": {
     "type": "git",

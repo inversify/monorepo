@@ -9,11 +9,11 @@
   },
   "devDependencies": {
     "@inversifyjs/foundation-oxfmt-config": "workspace:*",
-    "oxfmt": "0.82.0",
-    "oxlint": "1.97.0"
+    "oxfmt": "0.83.0",
+    "oxlint": "1.98.0"
   },
   "peerDependencies": {
-    "oxlint": "^1.97.0",
+    "oxlint": "^1.98.0",
     "oxlint-tsgolint": "^7.0.2009"
   },
   "exports": {
