@@ -1,5 +1,7 @@
-/* eslint-disable @typescript-eslint/no-unused-expressions */
-/* eslint-disable vitest/expect-expect */
+// oxlint-disable no-unused-private-class-members
+// eslint-disable @typescript-eslint/no-unused-expressions
+// eslint-disable vitest/expect-expect
+
 import { describe, it } from 'vitest';
 
 import 'reflect-metadata/lite';

@@ -13,7 +13,7 @@
     "swagger-ui-dist": "^5.36.0"
   },
   "devDependencies": {
-    "@hono/node-server": "2.1.11",
+    "@hono/node-server": "2.1.13",
     "@inversifyjs/foundation-oxfmt-config": "workspace:*",
     "@inversifyjs/foundation-oxlint-config": "workspace:*",
     "@inversifyjs/http-express": "workspace:*",
@@ -31,11 +31,11 @@
     "@vitest/coverage-v8": "5.1.2",
     "express": "5.3.0",
     "fastify": "5.12.9",
-    "hono": "5.0.2",
-    "oxfmt": "0.82.0",
-    "oxlint": "1.97.0",
+    "hono": "5.0.3",
+    "oxfmt": "0.83.0",
+    "oxlint": "1.98.0",
     "oxlint-tsgolint": "7.0.2009",
-    "rimraf": "6.1.4",
+    "rimraf": "6.1.5",
     "typescript": "7.0.2",
     "vitest": "5.1.2"
   },

@@ -2,7 +2,7 @@
   "private": true,
   "description": "Dependency version catalog for apps scaffolded by @inversifyjs/create-http. Renovate updates this file; the CLI composes a subset into generated package.json files based on the selected recipe.",
   "dependencies": {
-    "@hono/node-server": "2.1.11",
+    "@hono/node-server": "2.1.13",
     "@inversifyjs/config": "2.0.0",
     "@inversifyjs/config-dotenv": "2.0.0",
     "@inversifyjs/http-core": "5.10.2",
@@ -34,15 +34,15 @@
     "@inversifyjs/foundation-oxfmt-config": "0.2.1",
     "@inversifyjs/foundation-oxlint-config": "0.2.1",
     "@inversifyjs/foundation-typescript-config": "0.2.2",
-    "@inversifyjs/open-api-2-typescript": "0.3.2",
+    "@inversifyjs/open-api-2-typescript": "0.3.3",
     "@types/express": "5.0.6",
     "@types/node": "26.6.12",
     "dotenv": "18.0.10",
-    "oxfmt": "0.82.0",
-    "oxlint": "1.97.0",
+    "oxfmt": "0.83.0",
+    "oxlint": "1.98.0",
     "oxlint-tsgolint": "7.0.2009",
     "prisma": "7.10.1",
-    "tsx": "4.23.15",
+    "tsx": "4.23.16",
     "typescript": "7.0.2"
   }
 }

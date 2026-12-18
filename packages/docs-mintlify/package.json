@@ -10,10 +10,10 @@
   },
   "devDependencies": {
     "@inversifyjs/code-examples": "workspace:*",
-    "@mintlify/cli": "4.1.166",
-    "@types/react": "19.3.3",
+    "@mintlify/cli": "4.1.171",
+    "@types/react": "19.3.4",
     "eslint": "10.17.0",
-    "prettier": "3.10.2",
+    "prettier": "3.10.3",
     "typescript": "6.0.3"
   },
   "homepage": "https://inversify.io",

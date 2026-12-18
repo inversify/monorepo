@@ -6,7 +6,7 @@
   "description": "InversifyJs http E2E tests package",
   "dependencies": {
     "@cucumber/cucumber": "13.3.0",
-    "@hono/node-server": "2.1.11",
+    "@hono/node-server": "2.1.13",
     "@inversifyjs/http-core": "workspace:*",
     "@inversifyjs/http-express": "workspace:*",
     "@inversifyjs/http-fastify": "workspace:*",
@@ -14,7 +14,7 @@
     "@inversifyjs/http-uwebsockets": "workspace:*",
     "express": "^5.3.0",
     "fastify": "^5.12.9",
-    "hono": "^5.0.2",
+    "hono": "^5.0.3",
     "inversify": "8.3.1",
     "uWebSockets.js": "github:uNetworking/uWebSockets.js#v20.72.0"
   },
@@ -23,10 +23,10 @@
     "@inversifyjs/foundation-oxfmt-config": "workspace:*",
     "@inversifyjs/foundation-oxlint-config": "workspace:*",
     "@types/express": "5.0.6",
-    "oxfmt": "0.82.0",
-    "oxlint": "1.97.0",
+    "oxfmt": "0.83.0",
+    "oxlint": "1.98.0",
     "oxlint-tsgolint": "7.0.2009",
-    "rimraf": "6.1.4",
+    "rimraf": "6.1.5",
     "typescript": "7.0.2"
   },
   "homepage": "https://inversify.io",
