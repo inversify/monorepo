@@ -36,7 +36,7 @@ interface CqrsProviderOptions {
 }
 ```
 
-`logger` defaults to `true`, which builds a `ConsoleLogger`. `false` disables it. A `Logger` from `@inversifyjs/logger` is used as given. Event-handler failures are written with `logger.error`. See [events](/patterns/cqrs/events).
+`logger` defaults to `true`, which builds a `ConsoleLogger`. `false` disables it. A `Logger` from `@inversifyjs/logger` is used as given. Event failures, from a handler, from a transport, or from a missing route, are written with `logger.error`. A logger that throws is ignored. See [events](/patterns/cqrs/events).
 
 `provide()` reads decorator metadata, initializes each transport, and builds the buses. Call it once. Import handler modules first, and bind handlers before the first `send()`.
 
@@ -45,12 +45,15 @@ interface CqrsProviderOptions {
 - A second `provide()` throws `Cannot provide CQRS more than once`.
 - `getCommandBus()` throws `Command bus not initialized. Ensure .provide() has been called first.` before `provide()`. The query and event getters use the same sentence with `Query bus` and `Event bus`.
 - `commandBus.send()` throws `No transport provider found for command PlaceOrder` when no transport listed that command.
-- `commandBus.send()` throws `No handler found for command PlaceOrder` when the sync transport has no handler for it.
+- `commandBus.send()` throws `No handler found for message PlaceOrder` when the sync transport has no handler for it.
 - `queryBus.send()` throws `No handler found for query GetOrder`.
-- `eventBus.send()` throws `No handler found for event OrderPlaced`.
+- `eventBus.send()` never throws. When no transport listed that event, it logs `No transport provider found for event OrderPlaced`.
+- A class handled both by a `@CommandHandler` and by an `@EventHandler` throws `"OrderPlaced" cannot be handled both as a command and as an event` during `provide()`.
+- A command and an event sharing an identifier throw `Identifier "order.placed" cannot be used both by a command and by an event` during `provide()`.
 - A second query handler throws `Query handler already defined for "GetOrder".` during `provide()`.
 - A second `@Command` on the same class throws `Command already defined on target "PlaceOrder".` `@Query` and `@Event` use the same sentence with `Query` and `Event`.
-- A resolved command or query handler with no `handle` method makes `send()` throw `Handler for command PlaceOrder does not implement handle` or `Handler for query GetOrder does not implement handle`. An event handler with no `handle` method is logged. `eventBus.send()` returns, and the other handlers still run.
+- A resolved command or query handler with no `handle` method makes `send()` throw `Handler for message PlaceOrder does not implement handle` or `Handler for query GetOrder does not implement handle`. With the sync transport, an event handler with no `handle` method is logged. `eventBus.send()` returns, and the other handlers still run.
+- The sync transport starts every handler of a command or event at once. For a command, it waits for all of them: a single failure is thrown as is, and several failures are thrown as an `AggregateError` named `2 handlers failed for message PlaceOrder`. For an event, each failure is logged as soon as it happens.
 
 ## Commands
 
@@ -115,6 +118,7 @@ function Event(options: { identifier?: string | symbol }): ClassDecorator;
 interface EventHandlerOptions {
   event: Function;
   serviceIdentifier?: ServiceIdentifier;
+  transports?: TransportDeclaration[];
 }
 
 function EventHandler(options: EventHandlerOptions): ClassDecorator;
@@ -128,7 +132,7 @@ interface CqrsEventHandler<TEvent extends object = object> {
 }
 ```
 
-`send()` returns before handlers finish. A handler error is logged and the other handlers still run. See [events](/patterns/cqrs/events).
+`transports` defaults to `[new SyncTransportDeclaration()]`. `send()` returns before transports and handlers finish. A transport error is logged. With the sync transport, each handler error is logged and the other handlers still run. On AMQP 1.0, handlers sharing an address share one delivery: the first failure stops the dispatch. See [events](/patterns/cqrs/events).
 
 ## Transports
 
@@ -142,9 +146,9 @@ interface TransportProvider<TParams> {
   getIdentifier(): string | symbol;
   initialize(
     container: Container,
-    configList: Iterable<CommandHandlerConfig>,
+    configList: Iterable<HandlerConfig>,
   ): Promise<void>;
-  send(command: object, params: TParams): Promise<void>;
+  send(message: object, params: TParams): Promise<void>;
 }
 
 interface TransportProviderConfig<TParams> {
@@ -152,19 +156,21 @@ interface TransportProviderConfig<TParams> {
   readonly type: Function;
 }
 
-interface CommandHandlerConfig {
-  command: {
+interface HandlerConfig {
+  handler: Function;
+  message: {
     identifier: string | symbol | undefined;
     type: Function;
   };
-  handler: Function;
   serviceIdentifier: ServiceIdentifier | undefined;
   transport: TransportDeclaration;
 }
 ```
 
-`provide()` calls `initialize` with one `CommandHandlerConfig` per transport declaration on each command handler. `type` is the command class and `handler` is the handler class. Resolve `serviceIdentifier` when it is set, and the handler class when it is not.
+`provide()` calls `initialize` with one `HandlerConfig` per transport declaration on each command handler and each event handler. Transports handle both alike: `message.type` is the command or event class and `handler` is the handler class. Resolve `serviceIdentifier` when it is set, and the handler class when it is not.
 
-After `initialize`, `CqrsProvider` reads `getConfigList()`. Each entry maps a command class to the `params` passed back into `send()`.
+After `initialize`, `CqrsProvider` reads `getConfigList()`. Each entry maps a command or event class to the `params` passed back into `send()`. A class with handlers goes to the bus of its handlers. A class listed without local handlers goes to the bus its decorator names, `@Command` or `@Event`. With neither decorator, or both, both buses send it.
 
-`CommandHandlerMetadata`, `QueryHandlerMetadata`, and `EventHandlerMetadata` are also exported. They are the decorator records `provide()` reads. Transport code receives `CommandHandlerConfig`, which is the per-transport view of a command handler.
+The command bus waits for every `send()` to succeed, and rejects as soon as one of them fails. The other sends keep going. The event bus calls `send()` without waiting and logs a rejection.
+
+`CommandHandlerMetadata`, `QueryHandlerMetadata`, and `EventHandlerMetadata` are also exported. They are the decorator records `provide()` reads. Transport code receives `HandlerConfig`, which is the per-transport view of a command or event handler.

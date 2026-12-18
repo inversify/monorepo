@@ -51,6 +51,13 @@ export abstract class HandlerRouter<TInput extends object, TResult> {
     }
   }
 
+  /**
+   * Routes by a registered type, ignoring identifiers.
+   */
+  public routeType(type: InputType): TResult | undefined {
+    return this.#inputTypeToResultMap.get(type);
+  }
+
   public route(input: TInput): TResult | undefined {
     const result: TResult | undefined = this.#inputTypeToResultMap.get(
       input.constructor,

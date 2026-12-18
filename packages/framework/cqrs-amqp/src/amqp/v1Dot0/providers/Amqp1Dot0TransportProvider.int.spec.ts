@@ -33,9 +33,9 @@ import {
   type AmqpTestPeerReceiverDisposition,
 } from '../../../test/peers/AmqpTestPeer.js';
 import { Amqp1Dot0TransportDeclaration } from '../declarations/Amqp1Dot0TransportDeclaration.js';
-import { type Amqp1Dot0CommandHandler } from '../models/Amqp1Dot0CommandHandler.js';
 import { type Amqp1Dot0ConnectionConfig } from '../models/Amqp1Dot0ConnectionConfig.js';
 import { type Amqp1Dot0Message } from '../models/Amqp1Dot0Message.js';
+import { type Amqp1Dot0MessageHandler } from '../models/Amqp1Dot0MessageHandler.js';
 import { type Amqp1Dot0ReconnectOptions } from '../models/Amqp1Dot0ReconnectOptions.js';
 import { type Amqp1Dot0Serializer } from '../models/Amqp1Dot0Serializer.js';
 import { type Amqp1Dot0TransportProviderOptions } from '../models/Amqp1Dot0TransportProviderOptions.js';
@@ -56,6 +56,7 @@ interface OrderRecords {
   readonly earlyOrderIds: string[];
   readonly loggedOrderIds: string[];
   readonly refundedOrderIds: string[];
+  readonly shippedOrderIds: string[];
   readonly throttling: ThrottlingRecord;
 }
 
@@ -81,6 +82,7 @@ interface ConsumerSetup {
 
 interface ProducerSetup {
   readonly commandBus: CommandBus;
+  readonly eventBus: EventBus;
   readonly transport: Amqp1Dot0TransportProvider;
 }
 
@@ -98,6 +100,7 @@ function buildOrderRecords(): OrderRecords {
     earlyOrderIds: [],
     loggedOrderIds: [],
     refundedOrderIds: [],
+    shippedOrderIds: [],
     throttling: { active: 0, maxActive: 0 },
   };
 }
@@ -183,6 +186,35 @@ class OrderLoggedHandler implements CqrsEventHandler<OrderLogged> {
   }
 }
 
+@Event({})
+class OrderShipped {
+  constructor(public readonly orderId: string) {}
+}
+
+@EventHandler({
+  event: OrderShipped,
+  transports: [
+    new Amqp1Dot0TransportDeclaration({
+      address: 'orders.shipped',
+      connectionIdentifier: PEER,
+    }),
+  ],
+})
+class OrderShippedHandler implements Amqp1Dot0MessageHandler<OrderShipped> {
+  constructor(
+    @inject(orderRecordsServiceIdentifier)
+    private readonly records: OrderRecords,
+  ) {}
+
+  public deserialize(message: Amqp1Dot0Message): OrderShipped {
+    return new OrderShipped(parseOrderId(message));
+  }
+
+  public handle(event: OrderShipped): void {
+    this.records.shippedOrderIds.push(event.orderId);
+  }
+}
+
 @CommandHandler({
   command: CreateOrder,
   transports: [
@@ -192,7 +224,7 @@ class OrderLoggedHandler implements CqrsEventHandler<OrderLogged> {
     }),
   ],
 })
-class CreateOrderHandler implements Amqp1Dot0CommandHandler<CreateOrder> {
+class CreateOrderHandler implements Amqp1Dot0MessageHandler<CreateOrder> {
   constructor(
     @inject(orderRecordsServiceIdentifier)
     private readonly records: OrderRecords,
@@ -216,7 +248,7 @@ class CreateOrderHandler implements Amqp1Dot0CommandHandler<CreateOrder> {
     }),
   ],
 })
-class AuditCreateOrderHandler implements Amqp1Dot0CommandHandler<CreateOrder> {
+class AuditCreateOrderHandler implements Amqp1Dot0MessageHandler<CreateOrder> {
   constructor(
     @inject(orderRecordsServiceIdentifier)
     private readonly records: OrderRecords,
@@ -240,7 +272,7 @@ class AuditCreateOrderHandler implements Amqp1Dot0CommandHandler<CreateOrder> {
     }),
   ],
 })
-class CancelOrderHandler implements Amqp1Dot0CommandHandler<CancelOrder> {
+class CancelOrderHandler implements Amqp1Dot0MessageHandler<CancelOrder> {
   constructor(
     @inject(orderRecordsServiceIdentifier)
     private readonly records: OrderRecords,
@@ -268,7 +300,7 @@ class CancelOrderHandler implements Amqp1Dot0CommandHandler<CancelOrder> {
     }),
   ],
 })
-class RefundOrderHandler implements Amqp1Dot0CommandHandler<RefundOrder> {
+class RefundOrderHandler implements Amqp1Dot0MessageHandler<RefundOrder> {
   constructor(
     @inject(orderRecordsServiceIdentifier)
     private readonly records: OrderRecords,
@@ -296,7 +328,7 @@ class RefundOrderHandler implements Amqp1Dot0CommandHandler<RefundOrder> {
     }),
   ],
 })
-class EarlyOrderHandler implements Amqp1Dot0CommandHandler<EarlyOrder> {
+class EarlyOrderHandler implements Amqp1Dot0MessageHandler<EarlyOrder> {
   constructor(
     @inject(orderRecordsServiceIdentifier)
     private readonly records: OrderRecords,
@@ -324,7 +356,7 @@ class EarlyOrderHandler implements Amqp1Dot0CommandHandler<EarlyOrder> {
     }),
   ],
 })
-class FailingOrderHandler implements Amqp1Dot0CommandHandler<FailingOrder> {
+class FailingOrderHandler implements Amqp1Dot0MessageHandler<FailingOrder> {
   public deserialize(message: Amqp1Dot0Message): FailingOrder {
     return new FailingOrder(parseOrderId(message));
   }
@@ -343,7 +375,7 @@ class FailingOrderHandler implements Amqp1Dot0CommandHandler<FailingOrder> {
     }),
   ],
 })
-class UnclaimedOrderHandler implements Amqp1Dot0CommandHandler<UnclaimedOrder> {
+class UnclaimedOrderHandler implements Amqp1Dot0MessageHandler<UnclaimedOrder> {
   public deserialize(): undefined {
     return undefined;
   }
@@ -362,7 +394,7 @@ class UnclaimedOrderHandler implements Amqp1Dot0CommandHandler<UnclaimedOrder> {
     }),
   ],
 })
-class PeerRejectedOrderHandler implements Amqp1Dot0CommandHandler<PeerRejectedOrder> {
+class PeerRejectedOrderHandler implements Amqp1Dot0MessageHandler<PeerRejectedOrder> {
   public deserialize(): undefined {
     return undefined;
   }
@@ -381,7 +413,7 @@ class PeerRejectedOrderHandler implements Amqp1Dot0CommandHandler<PeerRejectedOr
     }),
   ],
 })
-class RefusedOrderHandler implements Amqp1Dot0CommandHandler<RefusedOrder> {
+class RefusedOrderHandler implements Amqp1Dot0MessageHandler<RefusedOrder> {
   public deserialize(): undefined {
     return undefined;
   }
@@ -400,7 +432,7 @@ class RefusedOrderHandler implements Amqp1Dot0CommandHandler<RefusedOrder> {
     }),
   ],
 })
-class ThrottledOrderHandler implements Amqp1Dot0CommandHandler<ThrottledOrder> {
+class ThrottledOrderHandler implements Amqp1Dot0MessageHandler<ThrottledOrder> {
   constructor(
     @inject(orderRecordsServiceIdentifier)
     private readonly records: OrderRecords,
@@ -433,7 +465,7 @@ class ThrottledOrderHandler implements Amqp1Dot0CommandHandler<ThrottledOrder> {
     }),
   ],
 })
-class UnsettledOrderHandler implements Amqp1Dot0CommandHandler<UnsettledOrder> {
+class UnsettledOrderHandler implements Amqp1Dot0MessageHandler<UnsettledOrder> {
   public deserialize(): undefined {
     return undefined;
   }
@@ -578,7 +610,11 @@ async function startProducer(
 
   await cqrsProvider.provide(new Container());
 
-  return { commandBus: cqrsProvider.getCommandBus(), transport };
+  return {
+    commandBus: cqrsProvider.getCommandBus(),
+    eventBus: cqrsProvider.getEventBus(),
+    transport,
+  };
 }
 
 async function startConsumer(
@@ -609,6 +645,7 @@ async function startConsumer(
     EarlyOrderHandler,
     FailingOrderHandler,
     OrderLoggedHandler,
+    OrderShippedHandler,
     PeerRejectedOrderHandler,
     RefundOrderHandler,
     RefusedOrderHandler,
@@ -697,6 +734,41 @@ describe(Amqp1Dot0TransportProvider, () => {
 
     it('should dispatch the message to every handler', () => {
       expect(consumer.records.auditedOrderIds).toStrictEqual(['order-1']);
+    });
+
+    it('should accept the message', () => {
+      expect(dispositions[0]?.outcome).toBe('accepted');
+    });
+  });
+
+  describe('having an event handler for the AMQP 1.0 transport', () => {
+    const cleanup: Cleanup = createCleanup();
+    let peer: AmqpTestPeer;
+    let producer: ProducerSetup;
+    let consumer: ConsumerSetup;
+    let dispositions: AmqpTestPeerDisposition[];
+    let sendResult: unknown;
+
+    beforeAll(async () => {
+      peer = await startPeer(cleanup);
+      producer = await startProducer(cleanup, peer);
+      consumer = await startConsumer(cleanup, peer);
+
+      sendResult = producer.eventBus.send(new OrderShipped('order-9'));
+
+      dispositions = await peer.waitForDispositions('orders.shipped', 1);
+    });
+
+    afterAll(async () => {
+      await cleanup.close();
+    });
+
+    it('should return undefined from the event bus', () => {
+      expect(sendResult).toBeUndefined();
+    });
+
+    it('should handle the event built by the handler deserializer', () => {
+      expect(consumer.records.shippedOrderIds).toStrictEqual(['order-9']);
     });
 
     it('should accept the message', () => {

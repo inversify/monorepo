@@ -1,9 +1,12 @@
 import { describe, expectTypeOf, it } from 'vitest';
 
-import { type CqrsCommandHandler } from '@inversifyjs/framework-cqrs';
+import {
+  type CqrsCommandHandler,
+  type CqrsEventHandler,
+} from '@inversifyjs/framework-cqrs';
 
-import { type Amqp1Dot0CommandHandler } from './Amqp1Dot0CommandHandler.js';
 import { type Amqp1Dot0Message } from './Amqp1Dot0Message.js';
+import { type Amqp1Dot0MessageHandler } from './Amqp1Dot0MessageHandler.js';
 
 class CreateOrder {
   constructor(public readonly orderId: string) {}
@@ -55,28 +58,34 @@ class StringDeserializingHandler {
   public handle(_command: CreateOrder): void {}
 }
 
-describe('AMQP 1.0 command handler', () => {
+describe('AMQP 1.0 message handler', () => {
   it('should be a CQRS command handler', () => {
-    expectTypeOf<Amqp1Dot0CommandHandler<CreateOrder>>().toExtend<
+    expectTypeOf<Amqp1Dot0MessageHandler<CreateOrder>>().toExtend<
       CqrsCommandHandler<CreateOrder>
+    >();
+  });
+
+  it('should be a CQRS event handler', () => {
+    expectTypeOf<Amqp1Dot0MessageHandler<CreateOrder>>().toExtend<
+      CqrsEventHandler<CreateOrder>
     >();
   });
 
   it('should accept synchronous, asynchronous and skipping deserializers', () => {
     expectTypeOf<SyncCreateOrderHandler>().toExtend<
-      Amqp1Dot0CommandHandler<CreateOrder>
+      Amqp1Dot0MessageHandler<CreateOrder>
     >();
     expectTypeOf<AsyncCreateOrderHandler>().toExtend<
-      Amqp1Dot0CommandHandler<CreateOrder>
+      Amqp1Dot0MessageHandler<CreateOrder>
     >();
     expectTypeOf<SkippingCreateOrderHandler>().toExtend<
-      Amqp1Dot0CommandHandler<CreateOrder>
+      Amqp1Dot0MessageHandler<CreateOrder>
     >();
   });
 
   it('should reject deserializers returning another type', () => {
     expectTypeOf<StringDeserializingHandler>().not.toExtend<
-      Amqp1Dot0CommandHandler<CreateOrder>
+      Amqp1Dot0MessageHandler<CreateOrder>
     >();
   });
 });

@@ -3,7 +3,7 @@
 
 # @inversifyjs/framework-cqrs-amqp
 
-AMQP transport for [`@inversifyjs/framework-cqrs`](https://www.npmjs.com/package/@inversifyjs/framework-cqrs) commands.
+AMQP transport for [`@inversifyjs/framework-cqrs`](https://www.npmjs.com/package/@inversifyjs/framework-cqrs) commands and events.
 
 The package has no root entry point. Each protocol version lives under its own subpath. AMQP 1.0 support is built on [rhea](https://github.com/amqp/rhea), which stays inside the package: the public types follow the AMQP 1.0 specification and use camelCase.
 
@@ -23,7 +23,7 @@ Declare which AMQP 1.0 address carries a command, and implement `deserialize` so
 ```ts
 import { CommandHandler } from '@inversifyjs/framework-cqrs';
 import {
-  type Amqp1Dot0CommandHandler,
+  type Amqp1Dot0MessageHandler,
   type Amqp1Dot0Message,
   Amqp1Dot0TransportDeclaration,
 } from '@inversifyjs/framework-cqrs-amqp/v1Dot0';
@@ -41,7 +41,7 @@ class CreateOrder {
     }),
   ],
 })
-class CreateOrderHandler implements Amqp1Dot0CommandHandler<CreateOrder> {
+class CreateOrderHandler implements Amqp1Dot0MessageHandler<CreateOrder> {
   public deserialize(message: Amqp1Dot0Message): CreateOrder {
     const section: Uint8Array | undefined =
       message.body.kind === 'data' ? message.body.sections[0] : undefined;
@@ -152,7 +152,7 @@ This enables a few topologies with the same handler code:
 
 ## Deserializing messages
 
-The transport doesn't know how to rebuild a command from a message, so every handler receiving AMQP messages must implement `Amqp1Dot0CommandHandler`, which adds `deserialize(message)` to `CqrsCommandHandler`. It receives an `Amqp1Dot0Message`: the body, the header, the properties (`subject`, `messageId`, and the rest), `applicationProperties`, `deliveryAnnotations`, `messageAnnotations`, and `footer`. A data or sequence body keeps every section. An AMQP described value keeps its descriptor, except when that value is the whole amqp-value body: rhea drops it ([amqp/rhea#456](https://github.com/amqp/rhea/issues/456)). A list, a map, and an array each have their own kind, and an array carries one element type. It may be asynchronous.
+The transport doesn't know how to rebuild a command or an event from a message, so every handler receiving AMQP messages must implement `Amqp1Dot0MessageHandler`, which adds `deserialize(message)` to `handle(message)`. It fits both `CqrsCommandHandler` and `CqrsEventHandler`. `deserialize` receives an `Amqp1Dot0Message`: the body, the header, the properties (`subject`, `messageId`, and the rest), `applicationProperties`, `deliveryAnnotations`, `messageAnnotations`, and `footer`. A data or sequence body keeps every section. An AMQP described value keeps its descriptor, except when that value is the whole amqp-value body: rhea drops it ([amqp/rhea#456](https://github.com/amqp/rhea/issues/456)). A list, a map, and an array each have their own kind, and an array carries one element type. It may be asynchronous.
 
 A handler that doesn't implement `deserialize` fails on the first message it receives, and that failure is logged.
 
@@ -161,7 +161,7 @@ A handler that doesn't implement `deserialize` fails on the first message it rec
 `deserialize` may return `undefined` to decline a message. This is how several command types share an address:
 
 ```ts
-class CancelOrderHandler implements Amqp1Dot0CommandHandler<CancelOrder> {
+class CancelOrderHandler implements Amqp1Dot0MessageHandler<CancelOrder> {
   public deserialize(message: Amqp1Dot0Message): CancelOrder | undefined {
     if (message.properties?.subject !== 'CancelOrder') {
       return undefined;
@@ -180,6 +180,35 @@ class CancelOrderHandler implements Amqp1Dot0CommandHandler<CancelOrder> {
 ```
 
 A message is accepted once every handler declared on its address has handled or declined it, and at least one handled it. If every handler declines, the message is rejected with condition `amqp:not-found` and logged, whatever the configured failure outcome.
+
+## Events
+
+Event handlers take the same `transports` option as command handlers, so an `@EventHandler` with an `Amqp1Dot0TransportDeclaration` is an AMQP subscriber:
+
+```ts
+@EventHandler({
+  event: OrderShipped,
+  transports: [
+    new Amqp1Dot0TransportDeclaration({
+      address: 'orders.shipped',
+      connectionIdentifier: 'orders',
+    }),
+  ],
+})
+class OrderShippedHandler implements Amqp1Dot0MessageHandler<OrderShipped> {
+  public deserialize(message: Amqp1Dot0Message): OrderShipped {
+    // ...
+  }
+
+  public handle(event: OrderShipped): void {
+    // ...
+  }
+}
+```
+
+`eventBus.send()` publishes the event and returns at once. A failed publish is logged by `CqrsProvider` rather than thrown. Topologies are the same as for commands: a publisher declares the handler with listeners disabled.
+
+Whether every subscriber gets its own copy of an event, or subscribers compete for it, is up to the peer and the address: a topic or multicast address, a subscription per consumer, and so on. Handlers sharing an address in one process share one delivery, so one failing handler settles it for all of them. Give each event handler its own address or subscription when their failures should stay apart.
 
 ### Routing is by address only
 

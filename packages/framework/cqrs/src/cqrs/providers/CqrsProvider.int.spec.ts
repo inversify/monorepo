@@ -1,7 +1,16 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  type MockInstance,
+  vitest,
+} from 'vitest';
 
 import 'reflect-metadata/lite';
 
+import { ConsoleLogger } from '@inversifyjs/logger';
 import { Container } from 'inversify';
 
 import { commandHandlerMetadataReflectKey } from '../../reflectMetadata/data/commandHandlerMetadataReflectKey.js';
@@ -34,8 +43,9 @@ const stockReserved: {
 };
 
 async function waitForEventHandlers(): Promise<void> {
-  await Promise.resolve();
-  await Promise.resolve();
+  await new Promise<void>((resolve: () => void): void => {
+    setImmediate(resolve);
+  });
 }
 
 @Command({
@@ -128,6 +138,20 @@ class StockDepleted {
 
 class StockUnknown {}
 
+@Command({
+  identifier: 'stock.reserve',
+})
+@Event({
+  identifier: 'stock.reserved',
+})
+class StockReservedAlias {
+  public readonly sku: string;
+
+  constructor(sku: string) {
+    this.sku = sku;
+  }
+}
+
 @EventHandler({
   event: StockDepleted,
 })
@@ -194,6 +218,8 @@ describe(CqrsProvider, () => {
     Reflect.deleteMetadata(eventMetadataReflectKey, StockReserved);
     Reflect.deleteMetadata(eventMetadataReflectKey, DuplicateStockReserved);
     Reflect.deleteMetadata(eventMetadataReflectKey, StockDepleted);
+    Reflect.deleteMetadata(commandMetadataReflectKey, StockReservedAlias);
+    Reflect.deleteMetadata(eventMetadataReflectKey, StockReservedAlias);
   });
 
   describe('.getCommandBus', () => {
@@ -363,10 +389,41 @@ describe(CqrsProvider, () => {
           });
         });
 
+        describe('when called, and the event class also carries a command identifier', () => {
+          let commandEvents: string[];
+
+          beforeAll(async () => {
+            published.length = 0;
+            commandEvents = [...events];
+            stockReserved.gate = Promise.resolve();
+
+            provider.getEventBus().send(new StockReservedAlias('sku-4'));
+
+            await waitForEventHandlers();
+          });
+
+          it('should run the event handlers', () => {
+            expect(published).toStrictEqual([
+              'start:sku-4',
+              'audit:sku-4',
+              'end:sku-4',
+            ]);
+          });
+
+          it('should not run the command handler', () => {
+            expect(events).toStrictEqual(commandEvents);
+          });
+        });
+
         describe('when called, and no handler is registered for the event', () => {
+          let consoleLoggerErrorSpy: MockInstance;
           let errorFixture: unknown;
 
           beforeAll(() => {
+            consoleLoggerErrorSpy = vitest
+              .spyOn(ConsoleLogger.prototype, 'error')
+              .mockImplementation(() => undefined);
+
             try {
               provider.getEventBus().send(new StockUnknown());
             } catch (error: unknown) {
@@ -374,10 +431,17 @@ describe(CqrsProvider, () => {
             }
           });
 
-          it('should throw an Error', () => {
-            expect(errorFixture).toBeInstanceOf(Error);
-            expect((errorFixture as Error).message).toBe(
-              'No handler found for event StockUnknown',
+          afterAll(() => {
+            consoleLoggerErrorSpy.mockRestore();
+          });
+
+          it('should not throw', () => {
+            expect(errorFixture).toBeUndefined();
+          });
+
+          it('should log the missing route', () => {
+            expect(consoleLoggerErrorSpy).toHaveBeenCalledExactlyOnceWith(
+              'No transport provider found for event StockUnknown',
             );
           });
         });

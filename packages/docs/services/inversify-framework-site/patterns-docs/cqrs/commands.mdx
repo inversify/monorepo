@@ -18,13 +18,13 @@ Decorators and installation are covered in [getting started](/patterns/cqrs/gett
 
 `SyncTransportDeclaration` is the in-process transport. `CqrsProvider` creates that transport itself. List the declaration in the handler's `transports` so `send()` delivers the command to the handler.
 
-Handlers run in registration order, and `send()` waits for each one:
+Every handler starts at once, and `send()` waits until all of them settle. When a handler fails, the others still run, and `send()` rejects once they are done:
 
 <CodeBlock language="typescript">{multipleCommandHandlersSource}</CodeBlock>
 
 ## Identifier
 
-The bus selects handlers by the command's class. `@Command({ identifier })` also registers a name. A different class that carries the same identifier resolves to the handlers registered for that name:
+The bus selects handlers by the command's class. `@Command({ identifier })` also names the message: every class carrying the same identifier is the same command. Sending any of them reaches every handler registered for any of them, each on its own transport. A destination shared by several classes receives the message once:
 
 <CodeBlock language="typescript">{commandIdentifierSource}</CodeBlock>
 

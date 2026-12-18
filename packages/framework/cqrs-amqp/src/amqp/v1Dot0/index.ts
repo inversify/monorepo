@@ -1,6 +1,6 @@
 export { Amqp1Dot0TransportDeclaration } from './declarations/Amqp1Dot0TransportDeclaration.js';
 export { type Amqp1Dot0Array } from './models/Amqp1Dot0Array.js';
-export { type Amqp1Dot0CommandHandler } from './models/Amqp1Dot0CommandHandler.js';
+export { type Amqp1Dot0MessageHandler } from './models/Amqp1Dot0MessageHandler.js';
 export { type Amqp1Dot0ConnectionConfig } from './models/Amqp1Dot0ConnectionConfig.js';
 export { type Amqp1Dot0ConnectionOptions } from './models/Amqp1Dot0ConnectionOptions.js';
 export { type Amqp1Dot0DescribedValue } from './models/Amqp1Dot0DescribedValue.js';
