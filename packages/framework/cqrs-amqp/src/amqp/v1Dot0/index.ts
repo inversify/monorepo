@@ -1,6 +1,11 @@
 export { Amqp1Dot0TransportDeclaration } from './declarations/Amqp1Dot0TransportDeclaration.js';
+export {
+  Amqp1Dot0SendError,
+  type Amqp1Dot0SendErrorOptions,
+} from './errors/Amqp1Dot0SendError.js';
 export { type Amqp1Dot0Array } from './models/Amqp1Dot0Array.js';
 export { type Amqp1Dot0MessageHandler } from './models/Amqp1Dot0MessageHandler.js';
+export { type Amqp1Dot0CloseOptions } from './models/Amqp1Dot0CloseOptions.js';
 export { type Amqp1Dot0ConnectionConfig } from './models/Amqp1Dot0ConnectionConfig.js';
 export { type Amqp1Dot0ConnectionOptions } from './models/Amqp1Dot0ConnectionOptions.js';
 export { type Amqp1Dot0DescribedValue } from './models/Amqp1Dot0DescribedValue.js';
@@ -16,6 +21,9 @@ export { type Amqp1Dot0MessageProperties } from './models/Amqp1Dot0MessageProper
 export { type Amqp1Dot0ReceiverOptions } from './models/Amqp1Dot0ReceiverOptions.js';
 export { type Amqp1Dot0ReconnectOptions } from './models/Amqp1Dot0ReconnectOptions.js';
 export { type Amqp1Dot0SaslOptions } from './models/Amqp1Dot0SaslOptions.js';
+export { type Amqp1Dot0SendFailure } from './models/Amqp1Dot0SendFailure.js';
+export { type Amqp1Dot0SendFailureReason } from './models/Amqp1Dot0SendFailureReason.js';
+export { type Amqp1Dot0SendRetryOptions } from './models/Amqp1Dot0SendRetryOptions.js';
 export { type Amqp1Dot0SenderOptions } from './models/Amqp1Dot0SenderOptions.js';
 export { type Amqp1Dot0Serializer } from './models/Amqp1Dot0Serializer.js';
 export { type Amqp1Dot0SimpleValue } from './models/Amqp1Dot0SimpleValue.js';

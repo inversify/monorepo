@@ -35,10 +35,14 @@ import { getAbortReason } from '../calculations/getAbortReason.js';
 import { isAmqp1Dot0TransportDeclaration } from '../calculations/isAmqp1Dot0TransportDeclaration.js';
 import { isNullTerminus } from '../calculations/isNullTerminus.js';
 import { amqp1Dot0TransportIdentifier } from '../data/amqp1Dot0TransportIdentifier.js';
+import { Amqp1Dot0SendError } from '../errors/Amqp1Dot0SendError.js';
+import { type Amqp1Dot0CloseOptions } from '../models/Amqp1Dot0CloseOptions.js';
 import { type Amqp1Dot0ConnectionConfig } from '../models/Amqp1Dot0ConnectionConfig.js';
 import { type Amqp1Dot0HandlerErrorOutcome } from '../models/Amqp1Dot0HandlerErrorOutcome.js';
 import { type Amqp1Dot0Message } from '../models/Amqp1Dot0Message.js';
 import { type Amqp1Dot0MessageHandler } from '../models/Amqp1Dot0MessageHandler.js';
+import { type Amqp1Dot0SendFailure } from '../models/Amqp1Dot0SendFailure.js';
+import { type Amqp1Dot0SendFailureReason } from '../models/Amqp1Dot0SendFailureReason.js';
 import { type Amqp1Dot0Serializer } from '../models/Amqp1Dot0Serializer.js';
 import { type Amqp1Dot0TransportParams } from '../models/Amqp1Dot0TransportParams.js';
 import { type Amqp1Dot0TransportProviderOptions } from '../models/Amqp1Dot0TransportProviderOptions.js';
@@ -48,7 +52,24 @@ const CLOSE_TIMEOUT_MS: number = 5000;
 
 // Node stores a timer delay in a signed 32-bit integer. A larger value is
 // shortened, so it is rejected instead.
-const MAX_SEND_TIMEOUT_MS: number = 2_147_483_647;
+const MAX_TIMER_DELAY_MS: number = 2_147_483_647;
+
+const DEFAULT_RETRY_BACKOFF_BASE_MS: number = 100;
+const DEFAULT_RETRY_BACKOFF_CAP_MS: number = 10_000;
+const DEFAULT_RETRY_BACKOFF_FACTOR: number = 2;
+const DEFAULT_RETRY_MAX_ATTEMPTS: number = 10;
+const DEFAULT_RETRY_MAX_PENDING: number = 10_000;
+
+const RETRY_TIME_BUDGET_EXHAUSTED_NOTE: string =
+  'the retry time budget is exhausted';
+
+const PEER_SETTLED_FAILURE_REASONS: ReadonlySet<Amqp1Dot0SendFailureReason> =
+  new Set<Amqp1Dot0SendFailureReason>([
+    'modified',
+    'rejected',
+    'released',
+    'undeliverable',
+  ]);
 
 const DEFAULT_CREDIT_WINDOW: number = 100;
 
@@ -68,7 +89,18 @@ const AMQP_OUTCOME_RECEIVED: number = 0x23;
 const AMQP_OUTCOME_REJECTED: number = 0x25;
 const AMQP_OUTCOME_RELEASED: number = 0x26;
 
-type ProviderState = 'closed' | 'idle' | 'initialized' | 'initializing';
+type ProviderState =
+  | 'closed'
+  | 'draining'
+  | 'idle'
+  | 'initialized'
+  | 'initializing';
+
+interface AttemptFailure {
+  readonly cause: Error;
+  readonly inDoubt: boolean;
+  readonly reason: Amqp1Dot0SendFailureReason;
+}
 
 interface ConnectionEntry {
   readonly config: Amqp1Dot0ConnectionConfig;
@@ -94,6 +126,22 @@ interface PendingDelivery {
   resolve(): void;
 }
 
+type RetryDecision =
+  | { readonly delay: number; readonly kind: 'retry' }
+  | { readonly kind: 'give-up'; readonly note: string | undefined };
+
+interface SendAttempt {
+  transferred: boolean;
+}
+
+interface SendRetryPolicy {
+  readonly backoff: (attempt: number) => number;
+  readonly maxAttempts: number;
+  readonly maxElapsedTime: number | undefined;
+  readonly maxPendingRetries: number;
+  readonly shouldRetry: (error: Amqp1Dot0SendError) => boolean;
+}
+
 interface RheaOutgoingDelivery {
   id?: number;
   link?: {
@@ -114,6 +162,47 @@ interface SenderEntry {
   readonly closed: AbortSignal;
   readonly pendingDeliveries: Map<Delivery, PendingDelivery>;
   readonly sender: Sender;
+}
+
+const outcomeFailureReasons: WeakMap<Error, Amqp1Dot0SendFailureReason> =
+  new WeakMap();
+
+function buildOutcomeError(
+  message: string,
+  reason: Amqp1Dot0SendFailureReason,
+): Error {
+  const error: Error = new Error(message);
+
+  outcomeFailureReasons.set(error, reason);
+
+  return error;
+}
+
+function buildDefaultRetryDelay(attempt: number): number {
+  return (
+    Math.random() *
+    Math.min(
+      DEFAULT_RETRY_BACKOFF_CAP_MS,
+      DEFAULT_RETRY_BACKOFF_BASE_MS *
+        DEFAULT_RETRY_BACKOFF_FACTOR ** (attempt - 1),
+    )
+  );
+}
+
+function isRetryableByDefault(error: Amqp1Dot0SendError): boolean {
+  if (error.inDoubt) {
+    return false;
+  }
+
+  switch (error.reason) {
+    case 'disconnected':
+    case 'modified':
+    case 'released':
+    case 'timeout':
+      return true;
+    default:
+      return false;
+  }
 }
 
 function isAmqp1Dot0MessageHandler(
@@ -181,24 +270,34 @@ function readOutgoingDelivery(delivery: Delivery): RheaOutgoingDelivery {
 }
 
 export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0TransportParams> {
+  #activeSendCount: number;
   readonly #closeController: AbortController;
+  readonly #idleSendWaiters: Set<() => void>;
   #closePromise: Promise<void> | undefined;
   readonly #connectionEntries: Map<string | symbol, ConnectionEntry>;
   #container: Container | undefined;
   readonly #dispatchReady: Promise<void>;
   readonly #handlerErrorOutcome: Amqp1Dot0HandlerErrorOutcome;
   readonly #logger: Logger | undefined;
+  readonly #onSendFailure:
+    | ((failure: Amqp1Dot0SendFailure) => void | Promise<void>)
+    | undefined;
   readonly #outboundRoutes: OutboundRoute[];
+  #pendingRetryCount: number;
   #resolveDispatchReady: () => void;
   readonly #rheaContainer: RheaContainer;
+  readonly #sendRetryPolicy: SendRetryPolicy;
   readonly #sendTimeout: number | undefined;
   readonly #serializer: Amqp1Dot0Serializer;
   #state: ProviderState;
 
   constructor(options: Amqp1Dot0TransportProviderOptions) {
+    this.#activeSendCount = 0;
     this.#closeController = new AbortController();
+    this.#idleSendWaiters = new Set();
     this.#closePromise = undefined;
     this.#connectionEntries = this.#buildConnectionEntries(options);
+    this.#sendRetryPolicy = this.#buildSendRetryPolicy(options);
     this.#sendTimeout = this.#buildSendTimeout(options);
     this.#container = undefined;
     this.#resolveDispatchReady = (): void => {};
@@ -207,14 +306,20 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
     });
     this.#handlerErrorOutcome = options.handlerErrorOutcome ?? 'reject';
     this.#logger = this.#buildLogger(options);
+    this.#onSendFailure = options.onSendFailure;
     this.#outboundRoutes = [];
+    this.#pendingRetryCount = 0;
     this.#rheaContainer = this.#buildRheaContainer();
     this.#serializer = options.serializer ?? new Amqp1Dot0JsonSerializer();
     this.#state = 'idle';
   }
 
-  public async close(): Promise<void> {
-    this.#closePromise ??= this.#teardown();
+  public async close(options?: Amqp1Dot0CloseOptions): Promise<void> {
+    if (this.#closePromise === undefined) {
+      const drainTimeout: number = this.#buildDrainTimeout(options);
+
+      this.#closePromise = this.#close(drainTimeout);
+    }
 
     await this.#closePromise;
   }
@@ -303,63 +408,124 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
     message: object,
     params: Amqp1Dot0TransportParams,
   ): Promise<void> {
-    this.#assertCanSend();
+    const destination: Amqp1Dot0TransportParams = {
+      address: params.address,
+      connectionIdentifier: params.connectionIdentifier,
+    };
+
+    if (this.#state === 'closed') {
+      return this.#giveUp(
+        message,
+        new Amqp1Dot0SendError(this.#buildClosedError().message, {
+          attempts: 0,
+          inDoubt: false,
+          params: destination,
+          reason: 'closed',
+        }),
+      );
+    }
+
+    if (this.#state !== 'initialized' && this.#state !== 'draining') {
+      throw new Error('AMQP 1.0 transport is not initialized');
+    }
 
     const entry: ConnectionEntry = this.#getConnectionEntry(
-      params.connectionIdentifier,
+      destination.connectionIdentifier,
     );
 
-    const connection: Connection = this.#getUsableConnection(entry);
+    if (entry.connection === undefined) {
+      throw this.#buildConnectionNotOpenError(entry);
+    }
 
     const serializer: Amqp1Dot0Serializer =
-      entry.config.serializers?.get(params.address) ?? this.#serializer;
+      entry.config.serializers?.get(destination.address) ?? this.#serializer;
 
     const rheaMessage: RheaSendableMessage = buildRheaMessage(
       serializer.serialize(message),
     );
 
-    if (this.#sendTimeout === undefined) {
-      await this.#sendMessage(
-        entry,
-        connection,
-        params.address,
-        rheaMessage,
-        entry.signal,
-      );
+    await this.#trackSend(async (): Promise<void> =>
+      this.#sendWithRetries(entry, message, destination, rheaMessage),
+    );
+  }
 
-      return;
-    }
+  async #attemptSend(
+    entry: ConnectionEntry,
+    params: Amqp1Dot0TransportParams,
+    rheaMessage: RheaSendableMessage,
+  ): Promise<AttemptFailure | undefined> {
+    const attempt: SendAttempt = { transferred: false };
+    const sendTimeout: number | undefined = this.#sendTimeout;
+    const timeoutController: AbortController | undefined =
+      sendTimeout === undefined ? undefined : new AbortController();
 
-    const timeoutController: AbortController = new AbortController();
-    const sendTimeout: number = this.#sendTimeout;
-
-    const timeout: ReturnType<typeof setTimeout> = setTimeout((): void => {
-      timeoutController.abort(
-        new Error(
-          `AMQP 1.0 send to address "${params.address}" on connection "${String(params.connectionIdentifier)}" timed out after ${sendTimeout.toString()}ms`,
-        ),
-      );
-    }, sendTimeout);
+    const timeout: ReturnType<typeof setTimeout> | undefined =
+      sendTimeout === undefined
+        ? undefined
+        : setTimeout((): void => {
+            timeoutController?.abort(
+              new Error(
+                `AMQP 1.0 send to address "${params.address}" on connection "${String(params.connectionIdentifier)}" timed out after ${sendTimeout.toString()}ms`,
+              ),
+            );
+          }, sendTimeout);
 
     try {
+      const connection: Connection = this.#getUsableConnection(entry);
+
       await this.#sendMessage(
         entry,
         connection,
         params.address,
         rheaMessage,
-        AbortSignal.any([entry.signal, timeoutController.signal]),
+        timeoutController === undefined
+          ? entry.signal
+          : AbortSignal.any([entry.signal, timeoutController.signal]),
+        attempt,
       );
+
+      return undefined;
+    } catch (error: unknown) {
+      const reason: Amqp1Dot0SendFailureReason = this.#attemptFailureReason(
+        error,
+        timeoutController?.signal,
+      );
+
+      return {
+        cause: error instanceof Error ? error : new Error(describeError(error)),
+        inDoubt:
+          attempt.transferred && !PEER_SETTLED_FAILURE_REASONS.has(reason),
+        reason,
+      };
     } finally {
       clearTimeout(timeout);
     }
   }
 
-  #assertCanSend(): void {
-    this.#throwIfClosed();
+  #attemptFailureReason(
+    error: unknown,
+    timeoutSignal: AbortSignal | undefined,
+  ): Amqp1Dot0SendFailureReason {
+    const outcomeReason: Amqp1Dot0SendFailureReason | undefined =
+      error instanceof Error ? outcomeFailureReasons.get(error) : undefined;
 
-    if (this.#state !== 'initialized') {
-      throw new Error('AMQP 1.0 transport is not initialized');
+    if (outcomeReason !== undefined) {
+      return outcomeReason;
     }
+
+    if (timeoutSignal?.aborted === true && error === timeoutSignal.reason) {
+      return 'timeout';
+    }
+
+    if (this.#closeController.signal.aborted) {
+      return 'closed';
+    }
+
+    return 'disconnected';
+  }
+
+  #acceptsMessages(): boolean {
+    return this.#state !== 'closed' && this.#state !== 'draining';
   }
 
   #attachConnectionListeners(
@@ -408,6 +574,326 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
 
   #buildClosedError(): Error {
     return new Error('AMQP 1.0 transport is closed');
+  }
+
+  #buildConnectionNotOpenError(entry: ConnectionEntry): Error {
+    return new Error(
+      `AMQP 1.0 connection "${String(entry.config.identifier)}" is not open`,
+    );
+  }
+
+  #buildDrainTimeout(options: Amqp1Dot0CloseOptions | undefined): number {
+    const drainTimeout: number = options?.drainTimeout ?? 0;
+
+    if (!(
+      Number.isInteger(drainTimeout) &&
+      drainTimeout >= 0 &&
+      drainTimeout <= MAX_TIMER_DELAY_MS
+    )) {
+      throw new Error(
+        `AMQP 1.0 drainTimeout must be an integer between 0 and ${MAX_TIMER_DELAY_MS.toString()} milliseconds`,
+      );
+    }
+
+    return drainTimeout;
+  }
+
+  #buildSendErrorMessage(
+    cause: Error,
+    attempts: number,
+    note: string | undefined,
+  ): string {
+    if (attempts <= 1 && note === undefined) {
+      return cause.message;
+    }
+
+    return `${cause.message} (gave up after ${attempts.toString()} ${attempts === 1 ? 'attempt' : 'attempts'}${note === undefined ? '' : `: ${note}`})`;
+  }
+
+  #buildSendRetryPolicy(
+    options: Amqp1Dot0TransportProviderOptions,
+  ): SendRetryPolicy {
+    const sendRetry: Amqp1Dot0TransportProviderOptions['sendRetry'] =
+      options.sendRetry;
+
+    if (sendRetry === undefined) {
+      return {
+        backoff: buildDefaultRetryDelay,
+        maxAttempts: 1,
+        maxElapsedTime: undefined,
+        maxPendingRetries: DEFAULT_RETRY_MAX_PENDING,
+        shouldRetry: isRetryableByDefault,
+      };
+    }
+
+    const maxAttempts: number =
+      sendRetry.maxAttempts ?? DEFAULT_RETRY_MAX_ATTEMPTS;
+    const maxPendingRetries: number =
+      sendRetry.maxPendingRetries ?? DEFAULT_RETRY_MAX_PENDING;
+    const maxElapsedTime: number | undefined = sendRetry.maxElapsedTime;
+
+    this.#assertPositiveInteger(maxAttempts, 'sendRetry.maxAttempts');
+    this.#assertPositiveInteger(
+      maxPendingRetries,
+      'sendRetry.maxPendingRetries',
+    );
+
+    if (maxElapsedTime !== undefined) {
+      this.#assertPositiveInteger(maxElapsedTime, 'sendRetry.maxElapsedTime');
+    }
+
+    return {
+      backoff: sendRetry.backoff ?? buildDefaultRetryDelay,
+      maxAttempts,
+      maxElapsedTime,
+      maxPendingRetries,
+      shouldRetry: sendRetry.shouldRetry ?? isRetryableByDefault,
+    };
+  }
+
+  #assertPositiveInteger(value: number, name: string): void {
+    if (!(Number.isSafeInteger(value) && value > 0)) {
+      throw new Error(`AMQP 1.0 ${name} must be a positive integer`);
+    }
+  }
+
+  async #close(drainTimeout: number): Promise<void> {
+    if (drainTimeout > 0 && this.#state === 'initialized') {
+      this.#state = 'draining';
+
+      await this.#waitForIdleSends(drainTimeout);
+    }
+
+    await Promise.all([this.#teardown(), this.#waitForIdleSends(undefined)]);
+  }
+
+  #decideRetry(
+    entry: ConnectionEntry,
+    error: Amqp1Dot0SendError,
+    startedAt: number,
+  ): RetryDecision {
+    const policy: SendRetryPolicy = this.#sendRetryPolicy;
+
+    if (
+      error.attempts >= policy.maxAttempts ||
+      error.reason === 'closed' ||
+      this.#isUnrecoverable(entry)
+    ) {
+      return { kind: 'give-up', note: undefined };
+    }
+
+    let delay: number;
+
+    try {
+      if (!policy.shouldRetry(error)) {
+        return { kind: 'give-up', note: undefined };
+      }
+
+      delay = policy.backoff(error.attempts);
+    } catch (callbackError: unknown) {
+      this.#logger?.error(
+        `AMQP 1.0 send retry policy failed: ${describeError(callbackError)}`,
+      );
+
+      return { kind: 'give-up', note: 'the retry policy failed' };
+    }
+
+    if (!(Number.isFinite(delay) && delay >= 0)) {
+      this.#logger?.error(
+        `AMQP 1.0 sendRetry.backoff returned an invalid delay: ${String(delay)}`,
+      );
+
+      return { kind: 'give-up', note: 'the retry policy failed' };
+    }
+
+    const retryDelay: number = Math.min(delay, MAX_TIMER_DELAY_MS);
+
+    if (this.#isRetryTimeBudgetExceeded(startedAt, retryDelay)) {
+      return { kind: 'give-up', note: RETRY_TIME_BUDGET_EXHAUSTED_NOTE };
+    }
+
+    if (this.#pendingRetryCount >= policy.maxPendingRetries) {
+      return {
+        kind: 'give-up',
+        note: 'too many sends are waiting for a retry',
+      };
+    }
+
+    return { delay: retryDelay, kind: 'retry' };
+  }
+
+  #isUnrecoverable(entry: ConnectionEntry): boolean {
+    return (
+      this.#closeController.signal.aborted ||
+      entry.downController.signal.aborted
+    );
+  }
+
+  async #trackSend(run: () => Promise<void>): Promise<void> {
+    ++this.#activeSendCount;
+
+    try {
+      await run();
+    } finally {
+      --this.#activeSendCount;
+
+      if (this.#activeSendCount === 0) {
+        for (const resolve of this.#idleSendWaiters) {
+          resolve();
+        }
+      }
+    }
+  }
+
+  async #waitForIdleSends(timeout: number | undefined): Promise<void> {
+    if (this.#activeSendCount === 0) {
+      return;
+    }
+
+    let resolveIdle: () => void = (): void => {};
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    try {
+      await new Promise<void>((resolve: () => void): void => {
+        resolveIdle = resolve;
+        this.#idleSendWaiters.add(resolve);
+
+        if (timeout !== undefined) {
+          timer = setTimeout(resolve, timeout);
+        }
+      });
+    } finally {
+      clearTimeout(timer);
+      this.#idleSendWaiters.delete(resolveIdle);
+    }
+  }
+
+  async #giveUp(message: object, error: Amqp1Dot0SendError): Promise<never> {
+    if (this.#onSendFailure !== undefined) {
+      try {
+        await this.#onSendFailure({ error, message });
+      } catch (callbackError: unknown) {
+        this.#logger?.error(
+          `AMQP 1.0 onSendFailure failed: ${describeError(callbackError)}`,
+        );
+      }
+    }
+
+    throw error;
+  }
+
+  async #sendWithRetries(
+    entry: ConnectionEntry,
+    message: object,
+    params: Amqp1Dot0TransportParams,
+    rheaMessage: RheaSendableMessage,
+  ): Promise<void> {
+    const startedAt: number = performance.now();
+    let anyAttemptInDoubt: boolean = false;
+
+    for (let attempts: number = 1; ; ++attempts) {
+      const failure: AttemptFailure | undefined = await this.#attemptSend(
+        entry,
+        params,
+        rheaMessage,
+      );
+
+      if (failure === undefined) {
+        return;
+      }
+
+      anyAttemptInDoubt ||= failure.inDoubt;
+
+      const buildError = (
+        note: string | undefined,
+        reason: Amqp1Dot0SendFailureReason = failure.reason,
+        cause: Error = failure.cause,
+      ): Amqp1Dot0SendError =>
+        new Amqp1Dot0SendError(
+          this.#buildSendErrorMessage(cause, attempts, note),
+          {
+            attempts,
+            cause: failure.cause,
+            inDoubt: anyAttemptInDoubt,
+            params,
+            reason,
+          },
+        );
+
+      const decision: RetryDecision = this.#decideRetry(
+        entry,
+        buildError(undefined),
+        startedAt,
+      );
+
+      if (decision.kind === 'give-up') {
+        return this.#giveUp(message, buildError(decision.note));
+      }
+
+      if (!(await this.#waitForRetry(decision.delay, entry.signal))) {
+        return this.#giveUp(
+          message,
+          this.#closeController.signal.aborted
+            ? buildError(
+                'closed while waiting for a retry',
+                'closed',
+                this.#buildClosedError(),
+              )
+            : buildError(
+                'the connection went down while waiting for a retry',
+                'disconnected',
+                getAbortReason(entry.signal),
+              ),
+        );
+      }
+
+      if (this.#isRetryTimeBudgetExceeded(startedAt, 0)) {
+        return this.#giveUp(
+          message,
+          buildError(RETRY_TIME_BUDGET_EXHAUSTED_NOTE),
+        );
+      }
+    }
+  }
+
+  #isRetryTimeBudgetExceeded(startedAt: number, delay: number): boolean {
+    const maxElapsedTime: number | undefined =
+      this.#sendRetryPolicy.maxElapsedTime;
+
+    return (
+      maxElapsedTime !== undefined &&
+      performance.now() - startedAt + delay > maxElapsedTime
+    );
+  }
+
+  async #waitForRetry(delay: number, signal: AbortSignal): Promise<boolean> {
+    if (signal.aborted) {
+      return false;
+    }
+
+    ++this.#pendingRetryCount;
+
+    try {
+      await new Promise<void>((resolve: () => void): void => {
+        let timeout: ReturnType<typeof setTimeout> | undefined = undefined;
+
+        const onAbort: () => void = (): void => {
+          clearTimeout(timeout);
+          resolve();
+        };
+
+        timeout = setTimeout((): void => {
+          signal.removeEventListener('abort', onAbort);
+          resolve();
+        }, delay);
+
+        signal.addEventListener('abort', onAbort, { once: true });
+      });
+    } finally {
+      --this.#pendingRetryCount;
+    }
+
+    return !signal.aborted;
   }
 
   #buildConnectionEntries(
@@ -604,9 +1090,9 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
       throw new Error('AMQP 1.0 sendTimeout must be a positive integer');
     }
 
-    if (sendTimeout > MAX_SEND_TIMEOUT_MS) {
+    if (sendTimeout > MAX_TIMER_DELAY_MS) {
       throw new Error(
-        `AMQP 1.0 sendTimeout must be at most ${MAX_SEND_TIMEOUT_MS.toString()} milliseconds`,
+        `AMQP 1.0 sendTimeout must be at most ${MAX_TIMER_DELAY_MS.toString()} milliseconds`,
       );
     }
 
@@ -707,7 +1193,7 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
   ): Promise<void> {
     await this.#dispatchReady;
 
-    if (this.#state === 'closed') {
+    if (!this.#acceptsMessages()) {
       return;
     }
 
@@ -822,9 +1308,7 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
     const connection: Connection | undefined = entry.connection;
 
     if (connection === undefined) {
-      throw new Error(
-        `AMQP 1.0 connection "${String(entry.config.identifier)}" is not open`,
-      );
+      throw this.#buildConnectionNotOpenError(entry);
     }
 
     if (entry.signal.aborted) {
@@ -893,7 +1377,7 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
     // rhea resets the link credit on reconnection and emits receiver_open
     // again once the link is attached back.
     receiver.on('receiver_open', (): void => {
-      if (this.#state !== 'closed' && !isNullTerminus(receiver.source)) {
+      if (this.#acceptsMessages() && !isNullTerminus(receiver.source)) {
         receiver.add_credit(creditWindow - inFlight);
       }
     });
@@ -905,7 +1389,7 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
         (): void => {
           --inFlight;
 
-          if (receiver.is_open()) {
+          if (this.#acceptsMessages() && receiver.is_open()) {
             receiver.add_credit(1);
           }
         },
@@ -1169,8 +1653,9 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
     pendingDelivery.reject(
       outcome !== undefined && this.#isTerminalOutcome(outcome)
         ? this.#buildOutcomeError(entry, address, outcome, context)
-        : new Error(
+        : buildOutcomeError(
             `AMQP 1.0 sender for address "${address}" on connection "${String(entry.config.identifier)}" was settled without a recognized outcome`,
+            'unknown',
           ),
     );
   }
@@ -1347,9 +1832,28 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
         ? `: ${this.#describeAmqpError(remoteError)}`
         : '';
 
-    return new Error(
+    return buildOutcomeError(
       `AMQP 1.0 peer ${outcome} the message sent to address "${address}" on connection "${String(entry.config.identifier)}"${details}`,
+      this.#outcomeFailureReason(outcome, context),
     );
+  }
+
+  #outcomeFailureReason(
+    outcome: string,
+    context: EventContext,
+  ): Amqp1Dot0SendFailureReason {
+    switch (outcome) {
+      case 'modified':
+        return context.delivery?.remote_state?.['undeliverable_here'] === true
+          ? 'undeliverable'
+          : 'modified';
+      case 'rejected':
+        return 'rejected';
+      case 'released':
+        return 'released';
+      default:
+        return 'unknown';
+    }
   }
 
   #pushInboundRoute(
@@ -1477,6 +1981,7 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
     address: string,
     message: RheaSendableMessage,
     signal: AbortSignal,
+    attempt: SendAttempt,
   ): Promise<void> {
     const senderEntry: SenderEntry = await waitUnlessAborted(
       this.#getSenderEntry(entry, connection, address),
@@ -1511,6 +2016,8 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
     if (sendSignal.aborted) {
       throw getAbortReason(sendSignal);
     }
+
+    attempt.transferred = true;
 
     const delivery: Delivery = senderEntry.sender.send(message);
 

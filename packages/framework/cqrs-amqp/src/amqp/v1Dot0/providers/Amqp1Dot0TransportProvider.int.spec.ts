@@ -4,6 +4,7 @@ import {
   describe,
   expect,
   it,
+  type Mock,
   type Mocked,
   vitest,
 } from 'vitest';
@@ -33,16 +34,38 @@ import {
   type AmqpTestPeerReceiverDisposition,
 } from '../../../test/peers/AmqpTestPeer.js';
 import { Amqp1Dot0TransportDeclaration } from '../declarations/Amqp1Dot0TransportDeclaration.js';
+import { Amqp1Dot0SendError } from '../errors/Amqp1Dot0SendError.js';
 import { type Amqp1Dot0ConnectionConfig } from '../models/Amqp1Dot0ConnectionConfig.js';
 import { type Amqp1Dot0Message } from '../models/Amqp1Dot0Message.js';
 import { type Amqp1Dot0MessageHandler } from '../models/Amqp1Dot0MessageHandler.js';
 import { type Amqp1Dot0ReconnectOptions } from '../models/Amqp1Dot0ReconnectOptions.js';
+import { type Amqp1Dot0SendFailure } from '../models/Amqp1Dot0SendFailure.js';
 import { type Amqp1Dot0Serializer } from '../models/Amqp1Dot0Serializer.js';
 import { type Amqp1Dot0TransportProviderOptions } from '../models/Amqp1Dot0TransportProviderOptions.js';
 import { Amqp1Dot0TransportProvider } from './Amqp1Dot0TransportProvider.js';
 
 const PEER: string = 'peer';
 const REFUSING_PEER: string = 'refusing-peer';
+
+function buildSendError(
+  message: string,
+  options: {
+    address: string;
+    attempts?: number;
+    inDoubt?: boolean;
+    reason: Amqp1Dot0SendError['reason'];
+  },
+): Amqp1Dot0SendError {
+  const attempts: number = options.attempts ?? 1;
+
+  return new Amqp1Dot0SendError(message, {
+    attempts,
+    cause: attempts === 0 ? undefined : new Error(message),
+    inDoubt: options.inDoubt ?? false,
+    params: { address: options.address, connectionIdentifier: PEER },
+    reason: options.reason,
+  });
+}
 
 interface ThrottlingRecord {
   active: number;
@@ -926,8 +949,9 @@ describe(Amqp1Dot0TransportProvider, () => {
 
     it('should reject the send with the peer outcome', () => {
       expect(result).toStrictEqual(
-        new Error(
+        buildSendError(
           'AMQP 1.0 peer rejected the message sent to address "orders.peer-rejected" on connection "peer": amqp:precondition-failed - Address "orders.peer-rejected" rejects every message',
+          { address: 'orders.peer-rejected', reason: 'rejected' },
         ),
       );
     });
@@ -983,7 +1007,15 @@ describe(Amqp1Dot0TransportProvider, () => {
 
     it('should leave the transport closed', () => {
       expect(sendResult).toStrictEqual(
-        new Error('AMQP 1.0 transport is closed'),
+        new Amqp1Dot0SendError('AMQP 1.0 transport is closed', {
+          attempts: 0,
+          inDoubt: false,
+          params: {
+            address: 'orders.refused',
+            connectionIdentifier: REFUSING_PEER,
+          },
+          reason: 'closed',
+        }),
       );
     });
   });
@@ -1059,16 +1091,22 @@ describe(Amqp1Dot0TransportProvider, () => {
 
     it('should reject the pending send', () => {
       expect(result).toStrictEqual(
-        new Error(
+        buildSendError(
           'AMQP 1.0 connection "peer" is down and will not reconnect: amqp:internal-error - Broker shutdown',
+          {
+            address: 'orders.unsettled',
+            inDoubt: true,
+            reason: 'disconnected',
+          },
         ),
       );
     });
 
     it('should reject later sends right away', () => {
       expect(nextResult).toStrictEqual(
-        new Error(
+        buildSendError(
           'AMQP 1.0 connection "peer" is down and will not reconnect: amqp:internal-error - Broker shutdown',
+          { address: 'orders.create', reason: 'disconnected' },
         ),
       );
     });
@@ -1154,8 +1192,9 @@ describe(Amqp1Dot0TransportProvider, () => {
 
     it('should reject the send once the timeout elapses', () => {
       expect(result).toStrictEqual(
-        new Error(
+        buildSendError(
           'AMQP 1.0 send to address "orders.unsettled" on connection "peer" timed out after 1000ms',
+          { address: 'orders.unsettled', inDoubt: true, reason: 'timeout' },
         ),
       );
     });
@@ -1236,18 +1275,58 @@ describe(Amqp1Dot0TransportProvider, () => {
 
     it('should report the modified disposition', () => {
       expect(modified).toStrictEqual(
-        new Error(
+        buildSendError(
           'AMQP 1.0 peer modified the message sent to address "orders.create" on connection "peer"',
+          { address: 'orders.create', reason: 'modified' },
         ),
       );
     });
 
     it('should report the released disposition', () => {
       expect(released).toStrictEqual(
-        new Error(
+        buildSendError(
           'AMQP 1.0 peer released the message sent to address "orders.create" on connection "peer"',
+          { address: 'orders.create', reason: 'released' },
         ),
       );
+    });
+  });
+
+  describe('having a send retry policy and a peer releasing the first published event', () => {
+    const cleanup: Cleanup = createCleanup();
+    let onSendFailureMock: Mock<(failure: Amqp1Dot0SendFailure) => void>;
+    let peer: AmqpTestPeer;
+
+    beforeAll(async () => {
+      onSendFailureMock = vitest.fn();
+      peer = await startPeer(cleanup);
+      peer.setIncomingOutcome('orders.shipped', 'release');
+
+      const producer: ProducerSetup = await startProducer(cleanup, peer, {
+        onSendFailure: onSendFailureMock,
+        sendRetry: { backoff: (): number => 200 },
+      });
+
+      producer.eventBus.send(new OrderShipped('order-retried'));
+
+      await peer.waitForReceivedMessages('orders.shipped', 1);
+
+      peer.setIncomingOutcome('orders.shipped', 'accept');
+
+      await producer.transport.close({ drainTimeout: 5_000 });
+    });
+
+    afterAll(async () => {
+      await cleanup.close();
+    });
+
+    it('should deliver the event on the next attempt', () => {
+      expect(peer.getReceivedMessages('orders.shipped')).toHaveLength(2);
+      expect(peer.getQueuedMessages('orders.shipped')).toHaveLength(1);
+    });
+
+    it('should not call onSendFailure()', () => {
+      expect(onSendFailureMock).not.toHaveBeenCalled();
     });
   });
 
@@ -1273,7 +1352,13 @@ describe(Amqp1Dot0TransportProvider, () => {
     });
 
     it('should reject sends', () => {
-      expect(result).toStrictEqual(new Error('AMQP 1.0 transport is closed'));
+      expect(result).toStrictEqual(
+        buildSendError('AMQP 1.0 transport is closed', {
+          address: 'orders.create',
+          attempts: 0,
+          reason: 'closed',
+        }),
+      );
     });
   });
 
@@ -1358,11 +1443,13 @@ describe(Amqp1Dot0TransportProvider, () => {
 
     it('should reject the unsettled sends', () => {
       expect(held).toStrictEqual([
-        new Error(
+        buildSendError(
           'AMQP 1.0 sender for address "orders.create" on connection "peer" was closed before the message was settled',
+          { address: 'orders.create', inDoubt: true, reason: 'disconnected' },
         ),
-        new Error(
+        buildSendError(
           'AMQP 1.0 sender for address "orders.create" on connection "peer" was closed before the message was settled',
+          { address: 'orders.create', inDoubt: true, reason: 'disconnected' },
         ),
       ]);
     });
