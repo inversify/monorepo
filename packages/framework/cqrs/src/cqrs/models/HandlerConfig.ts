@@ -1,19 +1,15 @@
 import { type ServiceIdentifier } from 'inversify';
 
-import { type TransportDeclaration } from './TransportDeclaration.js';
+import { type MessageRouteConfig } from './MessageRouteConfig.js';
 
 /**
  * A handler routed to a transport. The message is a command or an event:
- * transports handle both alike.
+ * transports handle both alike. The transport may receive messages for the
+ * handler through the route. Where messages are sent is told apart, by
+ * `MessageRouteConfig`.
  */
-export interface HandlerConfig {
+export interface HandlerConfig extends MessageRouteConfig {
   // oxlint-disable-next-line typescript/no-unsafe-function-type
   handler: Function;
-  message: {
-    identifier: string | symbol | undefined;
-    // oxlint-disable-next-line typescript/no-unsafe-function-type
-    type: Function;
-  };
   serviceIdentifier: ServiceIdentifier | undefined;
-  transport: TransportDeclaration;
 }

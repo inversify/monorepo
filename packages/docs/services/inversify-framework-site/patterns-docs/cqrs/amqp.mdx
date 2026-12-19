@@ -10,7 +10,7 @@ import TabItem from '@theme/TabItem';
 
 # AMQP 1.0
 
-`@inversifyjs/framework-cqrs-amqp` publishes commands and events over [AMQP 1.0](https://www.amqp.org/). The handler's `transports` list includes an `Amqp1Dot0TransportDeclaration`, and `CqrsProvider` receives an `Amqp1Dot0TransportProvider`. `provide()` opens the connections those handlers reference.
+`@inversifyjs/framework-cqrs-amqp` publishes commands and events over [AMQP 1.0](https://www.amqp.org/). The handler's `transports` list includes an `Amqp1Dot0TransportDeclaration`, or the command's or event's own list does, and `CqrsProvider` receives an `Amqp1Dot0TransportProvider`. `provide()` opens the connections those declarations reference.
 
 Queries stay in-process. An `@EventHandler` with an `Amqp1Dot0TransportDeclaration` is an AMQP subscriber: `eventBus.send()` publishes the event to that address and returns without waiting. A failed publish is written with the provider's logger, and can be [retried](#retry-failed-sends) by the transport.
 
@@ -53,6 +53,71 @@ Import the transport from `@inversifyjs/framework-cqrs-amqp/v1Dot0`.
 `handle` records the order id. `readPlacedOrderIds` returns those ids after a message has been consumed.
 
 `stopOrders` closes the connection. Keep the transport returned by `startOrders` for that call.
+
+## Publish without a handler
+
+A process that only publishes declares the destination on the message:
+
+```ts
+@Event({
+  identifier: 'users.created',
+  transports: [
+    new Amqp1Dot0TransportDeclaration({
+      address: 'users.created',
+      connectionIdentifier: 'users',
+    }),
+  ],
+})
+class UsersCreated {
+  constructor(public readonly id: string) {}
+}
+
+const provider: CqrsProvider = new CqrsProvider([transport]);
+
+await provider.provide(new Container());
+
+provider.getEventBus().send(new UsersCreated('user-1'));
+```
+
+No handler is declared or bound. `@Command` takes the same `transports` option, for a command another service handles. These declarations only send: the transport never opens a receiver for them, even with `listenersEnabled`.
+
+## Publish and consume on different addresses
+
+Once a message declares AMQP 1.0 destinations, its AMQP 1.0 handlers only consume. A publisher sends to an exchange and a consumer reads from a queue bound to it:
+
+```ts
+@Event({
+  identifier: 'users.created',
+  transports: [
+    new Amqp1Dot0TransportDeclaration({
+      address: '/exchanges/users.created',
+      connectionIdentifier: 'users',
+    }),
+  ],
+})
+class UsersCreated {
+  constructor(public readonly id: string) {}
+}
+
+@EventHandler({
+  event: UsersCreated,
+  transports: [
+    new Amqp1Dot0TransportDeclaration({
+      address: '/queues/billing.users.created',
+      connectionIdentifier: 'users',
+    }),
+  ],
+})
+class BillUsersCreatedHandler
+  implements Amqp1Dot0MessageHandler<UsersCreated>
+{
+  // deserialize and handle
+}
+```
+
+`send()` publishes to the exchange only, never to the queue. With `listenersEnabled`, the handler's declaration opens a receiver on the queue. The broker copies the exchange to the queue. A handler declaring the event's own address is fine too: the event is still published there once.
+
+A message declaring no AMQP 1.0 destination is still published where its AMQP 1.0 handlers consume, as in [place an order](#place-an-order).
 
 The declaration's `connectionIdentifier` matches the connection `identifier`. The address is a non-empty string. The default port is `5672`. Reconnect is enabled. Set `connectionOptions.tls` to connect with TLS, or `connectionOptions.sasl` for SASL. `sendTimeout` is unset, so a send waits until the peer settles it. A timeout, when you set one, can expire after the peer has already received the message.
 

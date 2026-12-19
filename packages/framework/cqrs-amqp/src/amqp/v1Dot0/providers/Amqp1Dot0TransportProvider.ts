@@ -3,6 +3,7 @@ import '../types/rheaInternals.js';
 import { isPromise, stringifyServiceIdentifier } from '@inversifyjs/common';
 import {
   type HandlerConfig,
+  type MessageRouteConfig,
   type TransportProvider,
   type TransportProviderConfig,
 } from '@inversifyjs/framework-cqrs';
@@ -119,6 +120,24 @@ interface OutboundRoute {
   readonly params: Amqp1Dot0TransportParams;
   // oxlint-disable-next-line typescript/no-unsafe-function-type
   readonly type: Function;
+}
+
+interface RouteDestination {
+  readonly declaration: Amqp1Dot0TransportParams;
+  readonly entry: ConnectionEntry;
+}
+
+/**
+ * Outbound routes already built by `#buildRoutes()`, so that a message type
+ * declared on the same destination more than once is sent there once.
+ */
+interface OutboundRouteIndex {
+  readonly connectionIds: Map<string | symbol, number>;
+  // oxlint-disable-next-line typescript/no-unsafe-function-type
+  readonly messageTypeIds: Map<Function, number>;
+  // Types published to the same address share one params object.
+  readonly params: Map<string, Amqp1Dot0TransportParams>;
+  readonly routeKeys: Set<string>;
 }
 
 interface PendingDelivery {
@@ -341,9 +360,14 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
     return amqp1Dot0TransportIdentifier;
   }
 
+  /**
+   * Message routes are sent through. Handler routes receive messages on
+   * connections with listeners enabled, and are never sent through.
+   */
   public async initialize(
     container: Container,
     configList: Iterable<HandlerConfig>,
+    messageRouteConfigList: Iterable<MessageRouteConfig>,
   ): Promise<void> {
     this.#throwIfClosed();
 
@@ -358,14 +382,15 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
       const inboundRoutes: Map<
         ConnectionEntry,
         Map<string, ServiceIdentifier[]>
-      > = this.#buildRoutes(configList);
+      > = this.#buildRoutes(configList, messageRouteConfigList);
 
       const referencedEntries: ConnectionEntry[] = Array.from(
-        new Set(
-          this.#outboundRoutes.map((route: OutboundRoute): ConnectionEntry =>
+        new Set([
+          ...this.#outboundRoutes.map((route: OutboundRoute): ConnectionEntry =>
             this.#getConnectionEntry(route.params.connectionIdentifier),
           ),
-        ),
+          ...inboundRoutes.keys(),
+        ]),
       );
 
       await Promise.all(
@@ -984,76 +1009,80 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
     return rheaContainer;
   }
 
+  #addOutboundRoute(
+    index: OutboundRouteIndex,
+    config: MessageRouteConfig,
+    origin: string,
+  ): void {
+    const { declaration }: RouteDestination = this.#resolveDestination(
+      config,
+      origin,
+    );
+
+    const messageTypeId: number = this.#getOrSetId(
+      index.messageTypeIds,
+      config.message.type,
+    );
+    const connectionId: number = this.#getOrSetId(
+      index.connectionIds,
+      declaration.connectionIdentifier,
+    );
+    const destinationKey: string = JSON.stringify([
+      connectionId,
+      declaration.address,
+    ]);
+    const routeKey: string = JSON.stringify([messageTypeId, destinationKey]);
+
+    if (index.routeKeys.has(routeKey)) {
+      return;
+    }
+
+    index.routeKeys.add(routeKey);
+
+    let params: Amqp1Dot0TransportParams | undefined =
+      index.params.get(destinationKey);
+
+    if (params === undefined) {
+      params = {
+        address: declaration.address,
+        connectionIdentifier: declaration.connectionIdentifier,
+      };
+
+      index.params.set(destinationKey, params);
+    }
+
+    this.#outboundRoutes.push({
+      params,
+      type: config.message.type,
+    });
+  }
+
+  /**
+   * Builds the outbound routes and returns the inbound ones. Message routes
+   * are outbound. Handler routes are inbound, on connections with listeners
+   * enabled, and never outbound: a message is not always sent where its
+   * handlers receive it.
+   */
   #buildRoutes(
     configList: Iterable<HandlerConfig>,
+    messageRouteConfigList: Iterable<MessageRouteConfig>,
   ): Map<ConnectionEntry, Map<string, ServiceIdentifier[]>> {
     const inboundRoutes: Map<
       ConnectionEntry,
       Map<string, ServiceIdentifier[]>
     > = new Map();
-    const outboundRouteKeys: Set<string> = new Set();
-    // Types published to the same address share one params object.
-    const outboundParams: Map<string, Amqp1Dot0TransportParams> = new Map();
-    // oxlint-disable-next-line typescript/no-unsafe-function-type
-    const messageTypeIds: Map<Function, number> = new Map();
-    const connectionIds: Map<string | symbol, number> = new Map();
+    const outboundRouteIndex: OutboundRouteIndex = {
+      connectionIds: new Map(),
+      messageTypeIds: new Map(),
+      params: new Map(),
+      routeKeys: new Set(),
+    };
 
     for (const config of configList) {
-      const declaration: HandlerConfig['transport'] = config.transport;
-
-      if (!isAmqp1Dot0TransportDeclaration(declaration)) {
-        throw new Error(
-          `Handler "${config.handler.name}" for message "${config.message.type.name}" is routed to the AMQP 1.0 transport without an AMQP 1.0 transport declaration`,
-        );
-      }
-
-      const entry: ConnectionEntry | undefined = this.#connectionEntries.get(
-        declaration.connectionIdentifier,
+      const { declaration, entry }: RouteDestination = this.#resolveDestination(
+        config,
+        `handler "${config.handler.name}" for message "${config.message.type.name}"`,
       );
-
-      if (entry === undefined) {
-        throw new Error(
-          `AMQP 1.0 connection "${String(declaration.connectionIdentifier)}" is not registered (declared by handler "${config.handler.name}" for message "${config.message.type.name}")`,
-        );
-      }
-
-      const messageTypeId: number = this.#getOrSetId(
-        messageTypeIds,
-        config.message.type,
-      );
-      const connectionId: number = this.#getOrSetId(
-        connectionIds,
-        declaration.connectionIdentifier,
-      );
-      const destinationKey: string = JSON.stringify([
-        connectionId,
-        declaration.address,
-      ]);
-      const outboundRouteKey: string = JSON.stringify([
-        messageTypeId,
-        destinationKey,
-      ]);
-
-      if (!outboundRouteKeys.has(outboundRouteKey)) {
-        outboundRouteKeys.add(outboundRouteKey);
-
-        let params: Amqp1Dot0TransportParams | undefined =
-          outboundParams.get(destinationKey);
-
-        if (params === undefined) {
-          params = {
-            address: declaration.address,
-            connectionIdentifier: declaration.connectionIdentifier,
-          };
-
-          outboundParams.set(destinationKey, params);
-        }
-
-        this.#outboundRoutes.push({
-          params,
-          type: config.message.type,
-        });
-      }
 
       if (entry.listenersEnabled) {
         const serviceIdentifier: unknown =
@@ -1072,6 +1101,14 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
           serviceIdentifier,
         );
       }
+    }
+
+    for (const config of messageRouteConfigList) {
+      this.#addOutboundRoute(
+        outboundRouteIndex,
+        config,
+        `message "${config.message.type.name}"`,
+      );
     }
 
     return inboundRoutes;
@@ -1854,6 +1891,37 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
       default:
         return 'unknown';
     }
+  }
+
+  /**
+   * `origin` names who declared the route, for errors.
+   */
+  #resolveDestination(
+    config: MessageRouteConfig,
+    origin: string,
+  ): RouteDestination {
+    const declaration: MessageRouteConfig['transport'] = config.transport;
+
+    if (!isAmqp1Dot0TransportDeclaration(declaration)) {
+      throw new Error(
+        `${origin.charAt(0).toUpperCase()}${origin.slice(1)} is routed to the AMQP 1.0 transport without an AMQP 1.0 transport declaration`,
+      );
+    }
+
+    const entry: ConnectionEntry | undefined = this.#connectionEntries.get(
+      declaration.connectionIdentifier,
+    );
+
+    if (entry === undefined) {
+      throw new Error(
+        `AMQP 1.0 connection "${String(declaration.connectionIdentifier)}" is not registered (declared by ${origin})`,
+      );
+    }
+
+    return {
+      declaration,
+      entry,
+    };
   }
 
   #pushInboundRoute(

@@ -3,12 +3,18 @@ import { afterAll, beforeAll, describe, expect, it, vitest } from 'vitest';
 vitest.mock(import('@inversifyjs/reflect-metadata-utils'));
 
 import {
+  buildArrayMetadataWithElement,
+  buildEmptyArrayMetadata,
   getOwnReflectMetadata,
   setReflectMetadata,
+  updateOwnReflectMetadata,
 } from '@inversifyjs/reflect-metadata-utils';
 
 import { commandMetadataReflectKey } from '../../reflectMetadata/data/commandMetadataReflectKey.js';
+import { commandRouteMetadataReflectKey } from '../../reflectMetadata/data/commandRouteMetadataReflectKey.js';
 import { type CommandMetadata } from '../models/CommandMetadata.js';
+import { type MessageRouteMetadata } from '../models/MessageRouteMetadata.js';
+import { type TransportDeclaration } from '../models/TransportDeclaration.js';
 import { Command, type CommandOptions } from './Command.js';
 
 describe(Command, () => {
@@ -51,6 +57,10 @@ describe(Command, () => {
           commandMetadataReflectKey,
           expectedMetadata,
         );
+      });
+
+      it('should not call updateOwnReflectMetadata()', () => {
+        expect(updateOwnReflectMetadata).not.toHaveBeenCalled();
       });
     });
 
@@ -121,6 +131,113 @@ describe(Command, () => {
           commandMetadataReflectKey,
           expectedMetadata,
         );
+      });
+    });
+  });
+
+  describe('having transports', () => {
+    let optionsFixture: CommandOptions;
+    let targetFixture: NewableFunction;
+    let transportFixture: TransportDeclaration;
+
+    beforeAll(() => {
+      transportFixture = {
+        identifier: Symbol('amqp'),
+      };
+      optionsFixture = {
+        identifier: 'stock.reserve',
+        transports: [transportFixture],
+      };
+      targetFixture = class ReserveStock {};
+    });
+
+    describe('when called, and the command is not defined', () => {
+      let callbackFixture: (arrayMetadata: unknown[]) => unknown[];
+
+      beforeAll(() => {
+        callbackFixture = (arrayMetadata: unknown[]): unknown[] =>
+          arrayMetadata;
+
+        vitest.mocked(getOwnReflectMetadata).mockReturnValueOnce(undefined);
+        vitest
+          .mocked(buildArrayMetadataWithElement)
+          .mockReturnValueOnce(callbackFixture);
+
+        Command(optionsFixture)(targetFixture);
+      });
+
+      afterAll(() => {
+        vitest.clearAllMocks();
+      });
+
+      it('should call setReflectMetadata()', () => {
+        const expectedMetadata: CommandMetadata = {
+          identifier: optionsFixture.identifier,
+        };
+
+        expect(setReflectMetadata).toHaveBeenCalledExactlyOnceWith(
+          targetFixture,
+          commandMetadataReflectKey,
+          expectedMetadata,
+        );
+      });
+
+      it('should call buildArrayMetadataWithElement()', () => {
+        const expectedMetadata: MessageRouteMetadata = {
+          message: targetFixture,
+          transports: [transportFixture],
+        };
+
+        expect(buildArrayMetadataWithElement).toHaveBeenCalledExactlyOnceWith(
+          expectedMetadata,
+        );
+      });
+
+      it('should call updateOwnReflectMetadata()', () => {
+        expect(updateOwnReflectMetadata).toHaveBeenCalledExactlyOnceWith(
+          Reflect,
+          commandRouteMetadataReflectKey,
+          buildEmptyArrayMetadata,
+          callbackFixture,
+        );
+      });
+    });
+  });
+
+  describe('having empty transports', () => {
+    describe('when called, and the command is not defined', () => {
+      let optionsFixture: CommandOptions;
+      let targetFixture: NewableFunction;
+
+      beforeAll(() => {
+        optionsFixture = {
+          transports: [],
+        };
+        targetFixture = class ReserveStock {};
+
+        vitest.mocked(getOwnReflectMetadata).mockReturnValueOnce(undefined);
+
+        Command(optionsFixture)(targetFixture);
+      });
+
+      afterAll(() => {
+        vitest.clearAllMocks();
+      });
+
+      it('should call setReflectMetadata()', () => {
+        const expectedMetadata: CommandMetadata = {
+          identifier: undefined,
+        };
+
+        expect(setReflectMetadata).toHaveBeenCalledExactlyOnceWith(
+          targetFixture,
+          commandMetadataReflectKey,
+          expectedMetadata,
+        );
+      });
+
+      it('should not call updateOwnReflectMetadata()', () => {
+        expect(updateOwnReflectMetadata).not.toHaveBeenCalled();
       });
     });
   });

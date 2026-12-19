@@ -5,8 +5,10 @@ import { type Container, type ServiceIdentifier } from 'inversify';
 
 import { commandHandlerMetadataReflectKey } from '../../reflectMetadata/data/commandHandlerMetadataReflectKey.js';
 import { commandMetadataReflectKey } from '../../reflectMetadata/data/commandMetadataReflectKey.js';
+import { commandRouteMetadataReflectKey } from '../../reflectMetadata/data/commandRouteMetadataReflectKey.js';
 import { eventHandlerMetadataReflectKey } from '../../reflectMetadata/data/eventHandlerMetadataReflectKey.js';
 import { eventMetadataReflectKey } from '../../reflectMetadata/data/eventMetadataReflectKey.js';
+import { eventRouteMetadataReflectKey } from '../../reflectMetadata/data/eventRouteMetadataReflectKey.js';
 import { queryHandlerMetadataReflectKey } from '../../reflectMetadata/data/queryHandlerMetadataReflectKey.js';
 import { queryMetadataReflectKey } from '../../reflectMetadata/data/queryMetadataReflectKey.js';
 import { isCqrsHandler } from '../calculations/isCqrsHandler.js';
@@ -19,6 +21,8 @@ import { type EventBus } from '../models/EventBus.js';
 import { type EventHandlerMetadata } from '../models/EventHandlerMetadata.js';
 import { type EventMetadata } from '../models/EventMetadata.js';
 import { type HandlerConfig } from '../models/HandlerConfig.js';
+import { type MessageRouteConfig } from '../models/MessageRouteConfig.js';
+import { type MessageRouteMetadata } from '../models/MessageRouteMetadata.js';
 import { type QueryBus } from '../models/QueryBus.js';
 import { type QueryHandlerMetadata } from '../models/QueryHandlerMetadata.js';
 import { type QueryMetadata } from '../models/QueryMetadata.js';
@@ -38,7 +42,14 @@ type TransportAndParams = [TransportProvider<any>, unknown];
 
 type MessageKind = 'command' | 'event';
 
-type HandlerConfigsByTransport = Map<string | symbol, HandlerConfig[]>;
+type ConfigsByTransport<TConfig extends MessageRouteConfig> = Map<
+  string | symbol,
+  TConfig[]
+>;
+
+type HandlerConfigsByTransport = ConfigsByTransport<HandlerConfig>;
+
+type MessageRouteConfigsByTransport = ConfigsByTransport<MessageRouteConfig>;
 
 // Most AggregateError entries one log line expands, nested ones included.
 const MAX_DESCRIBED_ERROR_ENTRIES: number = 100;
@@ -71,8 +82,9 @@ export class CqrsProvider {
   readonly #commandRoutes: MessageRoutes;
   #eventBus: EventBus | undefined;
   readonly #eventRoutes: MessageRoutes;
-  // The kind of every type with local handlers.
-  readonly #handlerKinds: Map<MessageType, MessageKind>;
+  // The kind of every type with local handlers or with transports declared by
+  // its `@Command` or `@Event` decorator.
+  readonly #messageKinds: Map<MessageType, MessageKind>;
   readonly #logger: Logger | undefined;
   #queryBus: QueryBus | undefined;
   readonly #queryHandlerRouter: QueryHandlerRouter;
@@ -91,7 +103,7 @@ export class CqrsProvider {
     this.#commandRoutes = this.#buildEmptyRoutes(commandMetadataReflectKey);
     this.#eventBus = undefined;
     this.#eventRoutes = this.#buildEmptyRoutes(eventMetadataReflectKey);
-    this.#handlerKinds = new Map();
+    this.#messageKinds = new Map();
     this.#logger = this.#buildLogger(options);
     this.#queryBus = undefined;
     this.#queryHandlerRouter = new QueryHandlerRouter();
@@ -154,8 +166,14 @@ export class CqrsProvider {
 
     const handlerConfigs: Record<MessageKind, HandlerConfigsByTransport> =
       this.#buildHandlerConfigs();
+    const messageRouteConfigs: MessageRouteConfigsByTransport =
+      this.#buildMessageRouteConfigs(handlerConfigs);
 
-    await this.#initializeTransportProviders(container, handlerConfigs);
+    await this.#initializeTransportProviders(
+      container,
+      handlerConfigs,
+      messageRouteConfigs,
+    );
 
     this.#fillTransportRoutes();
     this.#mergeIdentifierRoutes(this.#commandRoutes);
@@ -173,56 +191,42 @@ export class CqrsProvider {
     kind: MessageKind,
     entry: MessageHandlerEntry,
   ): void {
-    const routes: MessageRoutes = this.#getRoutes(kind);
-    const otherKind: MessageKind = kind === 'command' ? 'event' : 'command';
-    const otherRoutes: MessageRoutes = this.#getRoutes(otherKind);
-
-    const identifier: string | symbol | undefined = getOwnReflectMetadata<
-      CommandMetadata | EventMetadata
-    >(entry.message, routes.metadataReflectKey)?.identifier;
-
-    if (this.#handlerKinds.get(entry.message) === otherKind) {
-      throw new Error(
-        `"${entry.message.name}" cannot be handled both as a command and as an event`,
-      );
-    }
-
-    this.#handlerKinds.set(entry.message, kind);
-
-    if (identifier !== undefined) {
-      if (otherRoutes.identifierToTypes.has(identifier)) {
-        throw new Error(
-          `Identifier "${String(identifier)}" cannot be used both by a command and by an event`,
-        );
-      }
-    }
-
-    this.#addIdentifierType(routes, identifier, entry.message);
-
-    if (!routes.typeToTransportAndParams.has(entry.message)) {
-      routes.typeToTransportAndParams.set(entry.message, []);
-    }
+    const identifier: string | symbol | undefined = this.#registerMessage(
+      kind,
+      entry.message,
+      'handled',
+    );
 
     for (const transport of entry.transports) {
-      let handlerConfigs: HandlerConfig[] | undefined =
-        transportIdentifierToHandlerConfigsMap.get(transport.identifier);
-
-      if (handlerConfigs === undefined) {
-        handlerConfigs = [];
-
-        transportIdentifierToHandlerConfigsMap.set(
-          transport.identifier,
-          handlerConfigs,
-        );
-      }
-
-      handlerConfigs.push({
+      this.#pushConfig(transportIdentifierToHandlerConfigsMap, {
         handler: entry.handler,
         message: {
           identifier,
           type: entry.message,
         },
         serviceIdentifier: entry.serviceIdentifier,
+        transport,
+      });
+    }
+  }
+
+  #addMessageRouteConfigs(
+    transportIdentifierToMessageRouteConfigsMap: MessageRouteConfigsByTransport,
+    kind: MessageKind,
+    metadata: MessageRouteMetadata,
+  ): void {
+    const identifier: string | symbol | undefined = this.#registerMessage(
+      kind,
+      metadata.message,
+      'routed',
+    );
+
+    for (const transport of metadata.transports) {
+      this.#pushConfig(transportIdentifierToMessageRouteConfigsMap, {
+        message: {
+          identifier,
+          type: metadata.message,
+        },
         transport,
       });
     }
@@ -384,6 +388,81 @@ export class CqrsProvider {
     return handlerConfigs;
   }
 
+  /**
+   * Routes each external transport sends through, by transport identifier.
+   * A message is sent where its `@Command` or `@Event` decorator declares it
+   * for that transport. When the decorator declares nothing for that
+   * transport, the message is sent where its handlers declare it. Types
+   * sharing an identifier are one message here too.
+   */
+  #buildMessageRouteConfigs(
+    handlerConfigs: Record<MessageKind, HandlerConfigsByTransport>,
+  ): MessageRouteConfigsByTransport {
+    const declaredRouteConfigs: MessageRouteConfigsByTransport =
+      this.#buildDeclaredMessageRouteConfigs();
+    const messageRouteConfigs: MessageRouteConfigsByTransport = new Map();
+
+    for (const handlerConfigsByTransport of [
+      handlerConfigs.command,
+      handlerConfigs.event,
+    ]) {
+      for (const [transportIdentifier, configs] of handlerConfigsByTransport) {
+        const declaredMessages: Set<string | symbol | MessageType> = new Set(
+          (declaredRouteConfigs.get(transportIdentifier) ?? []).map(
+            (config: MessageRouteConfig): string | symbol | MessageType =>
+              this.#getMessageKey(config),
+          ),
+        );
+
+        for (const config of configs) {
+          if (!declaredMessages.has(this.#getMessageKey(config))) {
+            this.#pushConfig(messageRouteConfigs, {
+              message: config.message,
+              transport: config.transport,
+            });
+          }
+        }
+      }
+    }
+
+    for (const configs of declaredRouteConfigs.values()) {
+      for (const config of configs) {
+        this.#pushConfig(messageRouteConfigs, config);
+      }
+    }
+
+    return messageRouteConfigs;
+  }
+
+  /**
+   * Routes declared by `@Command` and `@Event`, by transport identifier.
+   */
+  #buildDeclaredMessageRouteConfigs(): MessageRouteConfigsByTransport {
+    const messageRouteConfigs: MessageRouteConfigsByTransport = new Map();
+
+    const commandRouteMetadataList: MessageRouteMetadata[] | undefined =
+      getOwnReflectMetadata<MessageRouteMetadata[]>(
+        Reflect,
+        commandRouteMetadataReflectKey,
+      );
+
+    for (const metadata of commandRouteMetadataList ?? []) {
+      this.#addMessageRouteConfigs(messageRouteConfigs, 'command', metadata);
+    }
+
+    const eventRouteMetadataList: MessageRouteMetadata[] | undefined =
+      getOwnReflectMetadata<MessageRouteMetadata[]>(
+        Reflect,
+        eventRouteMetadataReflectKey,
+      );
+
+    for (const metadata of eventRouteMetadataList ?? []) {
+      this.#addMessageRouteConfigs(messageRouteConfigs, 'event', metadata);
+    }
+
+    return messageRouteConfigs;
+  }
+
   #describeError(
     error: unknown,
     context: ErrorDescriptionContext = {
@@ -518,16 +597,16 @@ export class CqrsProvider {
   }
 
   /**
-   * A type with handlers belongs to the bus of its handlers. A type a
-   * transport sends without local handlers belongs to the bus its decorator
-   * names: `@Command` or `@Event`. With neither decorator, or both, both buses
-   * send it.
+   * A type with handlers, or with transports declared by its decorator,
+   * belongs to the bus of its handlers or of that decorator. Any other type a
+   * transport sends belongs to the bus its decorator names: `@Command` or
+   * `@Event`. With neither decorator, or both, both buses send it.
    */
   #findRoutes(type: MessageType): MessageRoutes[] {
-    const handlerKind: MessageKind | undefined = this.#handlerKinds.get(type);
+    const messageKind: MessageKind | undefined = this.#messageKinds.get(type);
 
-    if (handlerKind !== undefined) {
-      return [this.#getRoutes(handlerKind)];
+    if (messageKind !== undefined) {
+      return [this.#getRoutes(messageKind)];
     }
 
     const commandMetadata: CommandMetadata | undefined =
@@ -576,6 +655,13 @@ export class CqrsProvider {
     if (!types.includes(type)) {
       types.push(type);
     }
+  }
+
+  /**
+   * What names a message: its identifier, or its type when it has none.
+   */
+  #getMessageKey(config: MessageRouteConfig): string | symbol | MessageType {
+    return config.message.identifier ?? config.message.type;
   }
 
   #getRoutes(kind: MessageKind): MessageRoutes {
@@ -659,6 +745,7 @@ export class CqrsProvider {
   async #initializeTransportProviders(
     container: Container,
     handlerConfigs: Record<MessageKind, HandlerConfigsByTransport>,
+    messageRouteConfigs: MessageRouteConfigsByTransport,
   ): Promise<void> {
     await Promise.all([
       this.#syncCommandTransportProvider.initialize(
@@ -674,13 +761,34 @@ export class CqrsProvider {
         async (transportProvider: TransportProvider<any>): Promise<void> => {
           const identifier: string | symbol = transportProvider.getIdentifier();
 
-          await transportProvider.initialize(container, [
-            ...(handlerConfigs.command.get(identifier) ?? []),
-            ...(handlerConfigs.event.get(identifier) ?? []),
-          ]);
+          await transportProvider.initialize(
+            container,
+            [
+              ...(handlerConfigs.command.get(identifier) ?? []),
+              ...(handlerConfigs.event.get(identifier) ?? []),
+            ],
+            messageRouteConfigs.get(identifier) ?? [],
+          );
         },
       ),
     ]);
+  }
+
+  #pushConfig<TConfig extends MessageRouteConfig>(
+    transportIdentifierToConfigsMap: ConfigsByTransport<TConfig>,
+    config: TConfig,
+  ): void {
+    let configs: TConfig[] | undefined = transportIdentifierToConfigsMap.get(
+      config.transport.identifier,
+    );
+
+    if (configs === undefined) {
+      configs = [];
+
+      transportIdentifierToConfigsMap.set(config.transport.identifier, configs);
+    }
+
+    configs.push(config);
   }
 
   /**
@@ -702,6 +810,49 @@ export class CqrsProvider {
     }
 
     return transportAndParamsList;
+  }
+
+  /**
+   * Binds a type to the bus of `kind`, once its handlers or its decorator
+   * route it. A type belongs to one bus, and an identifier names either
+   * commands or events.
+   */
+  #registerMessage(
+    kind: MessageKind,
+    message: MessageType,
+    verb: 'handled' | 'routed',
+  ): string | symbol | undefined {
+    const routes: MessageRoutes = this.#getRoutes(kind);
+    const otherKind: MessageKind = kind === 'command' ? 'event' : 'command';
+    const otherRoutes: MessageRoutes = this.#getRoutes(otherKind);
+
+    const identifier: string | symbol | undefined = getOwnReflectMetadata<
+      CommandMetadata | EventMetadata
+    >(message, routes.metadataReflectKey)?.identifier;
+
+    if (this.#messageKinds.get(message) === otherKind) {
+      throw new Error(
+        `"${message.name}" cannot be ${verb} both as a command and as an event`,
+      );
+    }
+
+    this.#messageKinds.set(message, kind);
+
+    if (identifier !== undefined) {
+      if (otherRoutes.identifierToTypes.has(identifier)) {
+        throw new Error(
+          `Identifier "${String(identifier)}" cannot be used both by a command and by an event`,
+        );
+      }
+    }
+
+    this.#addIdentifierType(routes, identifier, message);
+
+    if (!routes.typeToTransportAndParams.has(message)) {
+      routes.typeToTransportAndParams.set(message, []);
+    }
+
+    return identifier;
   }
 
   #registerQueryHandlers(): void {
