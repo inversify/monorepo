@@ -19,6 +19,7 @@ export { type CqrsQueryHandler } from './cqrs/models/CqrsQueryHandler.js';
 export { type QueryHandlerMetadata } from './cqrs/models/QueryHandlerMetadata.js';
 export { type QueryHandlerOptions } from './cqrs/models/QueryHandlerOptions.js';
 export { type HandlerConfig } from './cqrs/models/HandlerConfig.js';
+export { type MessageRouteConfig } from './cqrs/models/MessageRouteConfig.js';
 export { SyncTransportDeclaration } from './cqrs/transports/SyncTransportDeclaration.js';
 export { type TransportDeclaration } from './cqrs/models/TransportDeclaration.js';
 export { type TransportProvider } from './cqrs/models/TransportProvider.js';

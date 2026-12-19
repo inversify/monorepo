@@ -17,13 +17,16 @@ import { Container, type ServiceIdentifier } from 'inversify';
 
 import { commandHandlerMetadataReflectKey } from '../../reflectMetadata/data/commandHandlerMetadataReflectKey.js';
 import { commandMetadataReflectKey } from '../../reflectMetadata/data/commandMetadataReflectKey.js';
+import { commandRouteMetadataReflectKey } from '../../reflectMetadata/data/commandRouteMetadataReflectKey.js';
 import { eventHandlerMetadataReflectKey } from '../../reflectMetadata/data/eventHandlerMetadataReflectKey.js';
 import { eventMetadataReflectKey } from '../../reflectMetadata/data/eventMetadataReflectKey.js';
+import { eventRouteMetadataReflectKey } from '../../reflectMetadata/data/eventRouteMetadataReflectKey.js';
 import { queryHandlerMetadataReflectKey } from '../../reflectMetadata/data/queryHandlerMetadataReflectKey.js';
 import { queryMetadataReflectKey } from '../../reflectMetadata/data/queryMetadataReflectKey.js';
 import { type CommandHandlerMetadata } from '../models/CommandHandlerMetadata.js';
 import { type CommandMetadata } from '../models/CommandMetadata.js';
 import { type EventHandlerMetadata } from '../models/EventHandlerMetadata.js';
+import { type MessageRouteMetadata } from '../models/MessageRouteMetadata.js';
 import { type QueryHandlerMetadata } from '../models/QueryHandlerMetadata.js';
 import { type TransportProvider } from '../models/TransportProvider.js';
 import { SyncCommandTransportProvider } from '../transports/SyncCommandTransportProvider.js';
@@ -245,9 +248,25 @@ describe(CqrsProvider, () => {
           );
         });
 
-        it('should read query handler metadata', () => {
+        it('should read command route metadata', () => {
           expect(getOwnReflectMetadata).toHaveBeenNthCalledWith(
             3,
+            Reflect,
+            commandRouteMetadataReflectKey,
+          );
+        });
+
+        it('should read event route metadata', () => {
+          expect(getOwnReflectMetadata).toHaveBeenNthCalledWith(
+            4,
+            Reflect,
+            eventRouteMetadataReflectKey,
+          );
+        });
+
+        it('should read query handler metadata', () => {
+          expect(getOwnReflectMetadata).toHaveBeenNthCalledWith(
+            5,
             Reflect,
             queryHandlerMetadataReflectKey,
           );
@@ -256,7 +275,7 @@ describe(CqrsProvider, () => {
         it('should call transportProvider.initialize() with an empty config list', () => {
           expect(
             transportProviderMock.initialize,
-          ).toHaveBeenCalledExactlyOnceWith(containerFixture, []);
+          ).toHaveBeenCalledExactlyOnceWith(containerFixture, [], []);
         });
 
         it('should call transportProvider.getConfigList()', () => {
@@ -329,17 +348,21 @@ describe(CqrsProvider, () => {
         it('should call transportProvider.initialize()', () => {
           expect(
             transportProviderMock.initialize,
-          ).toHaveBeenCalledExactlyOnceWith(containerFixture, [
-            {
-              handler: ReserveStockHandler,
-              message: {
-                identifier: commandMetadataFixture.identifier,
-                type: ReserveStock,
+          ).toHaveBeenCalledExactlyOnceWith(
+            containerFixture,
+            [
+              {
+                handler: ReserveStockHandler,
+                message: {
+                  identifier: commandMetadataFixture.identifier,
+                  type: ReserveStock,
+                },
+                serviceIdentifier: serviceIdentifierFixture,
+                transport: handlerMetadataFixture.transports[0],
               },
-              serviceIdentifier: serviceIdentifierFixture,
-              transport: handlerMetadataFixture.transports[0],
-            },
-          ]);
+            ],
+            [],
+          );
         });
       });
     });
@@ -383,17 +406,21 @@ describe(CqrsProvider, () => {
         it('should call transportProvider.initialize() with an undefined identifier', () => {
           expect(
             transportProviderMock.initialize,
-          ).toHaveBeenCalledExactlyOnceWith(containerFixture, [
-            {
-              handler: ReserveStockHandler,
-              message: {
-                identifier: undefined,
-                type: ReserveStock,
+          ).toHaveBeenCalledExactlyOnceWith(
+            containerFixture,
+            [
+              {
+                handler: ReserveStockHandler,
+                message: {
+                  identifier: undefined,
+                  type: ReserveStock,
+                },
+                serviceIdentifier: undefined,
+                transport: handlerMetadataFixture.transports[0],
               },
-              serviceIdentifier: undefined,
-              transport: handlerMetadataFixture.transports[0],
-            },
-          ]);
+            ],
+            [],
+          );
         });
       });
     });
@@ -456,26 +483,32 @@ describe(CqrsProvider, () => {
         it('should call transportProvider.initialize() with both handlers', () => {
           expect(
             transportProviderMock.initialize,
-          ).toHaveBeenCalledExactlyOnceWith(containerFixture, [
-            {
-              handler: ReserveStockHandler,
-              message: {
-                identifier: 'stock.reserve',
-                type: ReserveStock,
+          ).toHaveBeenCalledExactlyOnceWith(
+            containerFixture,
+            [
+              {
+                handler: ReserveStockHandler,
+                message: {
+                  identifier: 'stock.reserve',
+                  type: ReserveStock,
+                },
+                serviceIdentifier:
+                  firstHandlerMetadataFixture.serviceIdentifier,
+                transport: firstHandlerMetadataFixture.transports[0],
               },
-              serviceIdentifier: firstHandlerMetadataFixture.serviceIdentifier,
-              transport: firstHandlerMetadataFixture.transports[0],
-            },
-            {
-              handler: ReleaseStockHandler,
-              message: {
-                identifier: 'stock.release',
-                type: ReleaseStock,
+              {
+                handler: ReleaseStockHandler,
+                message: {
+                  identifier: 'stock.release',
+                  type: ReleaseStock,
+                },
+                serviceIdentifier:
+                  secondHandlerMetadataFixture.serviceIdentifier,
+                transport: secondHandlerMetadataFixture.transports[0],
               },
-              serviceIdentifier: secondHandlerMetadataFixture.serviceIdentifier,
-              transport: secondHandlerMetadataFixture.transports[0],
-            },
-          ]);
+            ],
+            [],
+          );
         });
       });
     });
@@ -544,33 +577,41 @@ describe(CqrsProvider, () => {
         it('should call amqpTransportProvider.initialize()', () => {
           expect(
             amqpTransportProviderMock.initialize,
-          ).toHaveBeenCalledExactlyOnceWith(containerFixture, [
-            {
-              handler: ReserveStockHandler,
-              message: {
-                identifier: 'stock.reserve',
-                type: ReserveStock,
+          ).toHaveBeenCalledExactlyOnceWith(
+            containerFixture,
+            [
+              {
+                handler: ReserveStockHandler,
+                message: {
+                  identifier: 'stock.reserve',
+                  type: ReserveStock,
+                },
+                serviceIdentifier: undefined,
+                transport: amqpHandlerMetadataFixture.transports[0],
               },
-              serviceIdentifier: undefined,
-              transport: amqpHandlerMetadataFixture.transports[0],
-            },
-          ]);
+            ],
+            [],
+          );
         });
 
         it('should call inProcessTransportProvider.initialize()', () => {
           expect(
             inProcessTransportProviderMock.initialize,
-          ).toHaveBeenCalledExactlyOnceWith(containerFixture, [
-            {
-              handler: ReleaseStockHandler,
-              message: {
-                identifier: 'stock.release',
-                type: ReleaseStock,
+          ).toHaveBeenCalledExactlyOnceWith(
+            containerFixture,
+            [
+              {
+                handler: ReleaseStockHandler,
+                message: {
+                  identifier: 'stock.release',
+                  type: ReleaseStock,
+                },
+                serviceIdentifier: undefined,
+                transport: inProcessHandlerMetadataFixture.transports[0],
               },
-              serviceIdentifier: undefined,
-              transport: inProcessHandlerMetadataFixture.transports[0],
-            },
-          ]);
+            ],
+            [],
+          );
         });
       });
     });
@@ -616,7 +657,7 @@ describe(CqrsProvider, () => {
         it('should call transportProvider.initialize() with an empty config list', () => {
           expect(
             transportProviderMock.initialize,
-          ).toHaveBeenCalledExactlyOnceWith(containerFixture, []);
+          ).toHaveBeenCalledExactlyOnceWith(containerFixture, [], []);
         });
 
         it('should call transportProvider.getConfigList()', () => {
@@ -677,18 +718,307 @@ describe(CqrsProvider, () => {
         it('should call transportProvider.initialize() with the event handler', () => {
           expect(
             transportProviderMock.initialize,
-          ).toHaveBeenCalledExactlyOnceWith(containerFixture, [
-            {
-              handler: StockReservedHandler,
-              message: {
-                identifier: 'stock.reserved',
-                type: StockReserved,
+          ).toHaveBeenCalledExactlyOnceWith(
+            containerFixture,
+            [
+              {
+                handler: StockReservedHandler,
+                message: {
+                  identifier: 'stock.reserved',
+                  type: StockReserved,
+                },
+                serviceIdentifier: undefined,
+                transport: handlerMetadataFixture.transports[0],
               },
-              serviceIdentifier: undefined,
-              transport: handlerMetadataFixture.transports[0],
-            },
-          ]);
+            ],
+            [],
+          );
         });
+      });
+    });
+
+    describe('having command route metadata for the transport', () => {
+      let containerFixture: Container;
+      let routeMetadataFixture: MessageRouteMetadata;
+      let transportIdentifierFixture: symbol;
+      let transportProviderMock: Mocked<TransportProvider<string>>;
+
+      beforeAll(() => {
+        containerFixture = new Container();
+        transportIdentifierFixture = Symbol('amqp');
+        transportProviderMock = buildTransportProviderMock(
+          transportIdentifierFixture,
+        );
+        routeMetadataFixture = {
+          message: ReserveStock,
+          transports: [
+            {
+              identifier: transportIdentifierFixture,
+            },
+            {
+              identifier: Symbol('other'),
+            },
+          ],
+        };
+      });
+
+      describe('when called', () => {
+        beforeAll(async () => {
+          vitest
+            .mocked(getOwnReflectMetadata)
+            .mockReturnValueOnce(undefined)
+            .mockReturnValueOnce(undefined)
+            .mockReturnValueOnce([routeMetadataFixture])
+            .mockReturnValueOnce({
+              identifier: 'stock.reserve',
+            });
+
+          await new CqrsProvider([transportProviderMock]).provide(
+            containerFixture,
+          );
+        });
+
+        afterAll(() => {
+          vitest.clearAllMocks();
+        });
+
+        it('should read command metadata from the command class', () => {
+          expect(getOwnReflectMetadata).toHaveBeenNthCalledWith(
+            3,
+            Reflect,
+            commandRouteMetadataReflectKey,
+          );
+          expect(getOwnReflectMetadata).toHaveBeenNthCalledWith(
+            4,
+            ReserveStock,
+            commandMetadataReflectKey,
+          );
+        });
+
+        it('should call transportProvider.initialize() with the message route', () => {
+          expect(
+            transportProviderMock.initialize,
+          ).toHaveBeenCalledExactlyOnceWith(
+            containerFixture,
+            [],
+            [
+              {
+                message: {
+                  identifier: 'stock.reserve',
+                  type: ReserveStock,
+                },
+                transport: routeMetadataFixture.transports[0],
+              },
+            ],
+          );
+        });
+      });
+    });
+
+    describe('having event route metadata and event handler metadata for the transport', () => {
+      let containerFixture: Container;
+      let handlerMetadataFixture: EventHandlerMetadata;
+      let routeMetadataFixture: MessageRouteMetadata;
+      let transportProviderMock: Mocked<TransportProvider<string>>;
+
+      beforeAll(() => {
+        containerFixture = new Container();
+        transportProviderMock = buildTransportProviderMock('amqp');
+        handlerMetadataFixture = {
+          event: StockReserved,
+          serviceIdentifier: undefined,
+          target: StockReservedHandler,
+          transports: [
+            {
+              identifier: 'amqp',
+            },
+          ],
+        };
+        routeMetadataFixture = {
+          message: StockReserved,
+          transports: [
+            {
+              identifier: 'amqp',
+            },
+          ],
+        };
+      });
+
+      describe('when called', () => {
+        beforeAll(async () => {
+          vitest
+            .mocked(getOwnReflectMetadata)
+            .mockReturnValueOnce(undefined)
+            .mockReturnValueOnce([handlerMetadataFixture])
+            .mockReturnValueOnce({
+              identifier: 'stock.reserved',
+            })
+            .mockReturnValueOnce(undefined)
+            .mockReturnValueOnce([routeMetadataFixture])
+            .mockReturnValueOnce({
+              identifier: 'stock.reserved',
+            });
+
+          await new CqrsProvider([transportProviderMock]).provide(
+            containerFixture,
+          );
+        });
+
+        afterAll(() => {
+          vitest.clearAllMocks();
+        });
+
+        it('should call transportProvider.initialize() with the handler route and the message route', () => {
+          expect(
+            transportProviderMock.initialize,
+          ).toHaveBeenCalledExactlyOnceWith(
+            containerFixture,
+            [
+              {
+                handler: StockReservedHandler,
+                message: {
+                  identifier: 'stock.reserved',
+                  type: StockReserved,
+                },
+                serviceIdentifier: undefined,
+                transport: handlerMetadataFixture.transports[0],
+              },
+            ],
+            [
+              {
+                message: {
+                  identifier: 'stock.reserved',
+                  type: StockReserved,
+                },
+                transport: routeMetadataFixture.transports[0],
+              },
+            ],
+          );
+        });
+      });
+    });
+
+    describe('having event route metadata for the sync transport', () => {
+      let containerFixture: Container;
+      let transportProviderMock: Mocked<TransportProvider<string>>;
+
+      beforeAll(() => {
+        containerFixture = new Container();
+        transportProviderMock = buildTransportProviderMock('amqp');
+      });
+
+      describe('when called', () => {
+        let eventBusErrorFixture: unknown;
+        let loggerMock: Mocked<Logger>;
+
+        beforeAll(async () => {
+          loggerMock = buildLoggerMock();
+
+          vitest
+            .mocked(getOwnReflectMetadata)
+            .mockReturnValueOnce(undefined)
+            .mockReturnValueOnce(undefined)
+            .mockReturnValueOnce(undefined)
+            .mockReturnValueOnce([
+              {
+                message: StockReserved,
+                transports: [new SyncTransportDeclaration()],
+              },
+            ]);
+
+          const provider: CqrsProvider = new CqrsProvider(
+            [transportProviderMock],
+            {
+              logger: loggerMock,
+            },
+          );
+
+          await provider.provide(containerFixture);
+
+          try {
+            provider.getEventBus().send(new StockReserved('sku-1'));
+          } catch (error: unknown) {
+            eventBusErrorFixture = error;
+          }
+        });
+
+        afterAll(() => {
+          vitest.clearAllMocks();
+        });
+
+        it('should not pass the message route to other transports', () => {
+          expect(
+            transportProviderMock.initialize,
+          ).toHaveBeenCalledExactlyOnceWith(containerFixture, [], []);
+        });
+
+        it('should not route the event', () => {
+          expect(eventBusErrorFixture).toBeUndefined();
+          expect(loggerMock.error).toHaveBeenCalledExactlyOnceWith(
+            'No transport provider found for event StockReserved',
+          );
+        });
+      });
+    });
+
+    describe('having event route metadata for a type handled as a command', () => {
+      let errorFixture: unknown;
+      let transportProviderMock: Mocked<TransportProvider<string>>;
+
+      beforeAll(async () => {
+        transportProviderMock = buildTransportProviderMock('amqp');
+
+        vitest
+          .mocked(getOwnReflectMetadata)
+          .mockReturnValueOnce([
+            {
+              command: StockReserved,
+              serviceIdentifier: undefined,
+              target: ReserveStockHandler,
+              transports: [
+                {
+                  identifier: 'amqp',
+                },
+              ],
+            },
+          ])
+          .mockReturnValueOnce(undefined)
+          .mockReturnValueOnce(undefined)
+          .mockReturnValueOnce(undefined)
+          .mockReturnValueOnce([
+            {
+              message: StockReserved,
+              transports: [
+                {
+                  identifier: 'amqp',
+                },
+              ],
+            },
+          ])
+          .mockReturnValueOnce(undefined);
+
+        try {
+          await new CqrsProvider([transportProviderMock]).provide(
+            new Container(),
+          );
+        } catch (error: unknown) {
+          errorFixture = error;
+        }
+      });
+
+      afterAll(() => {
+        vitest.clearAllMocks();
+      });
+
+      it('should throw an Error', () => {
+        expect(errorFixture).toBeInstanceOf(Error);
+        expect((errorFixture as Error).message).toBe(
+          '"StockReserved" cannot be routed both as a command and as an event',
+        );
+      });
+
+      it('should not initialize the transport provider', () => {
+        expect(transportProviderMock.initialize).not.toHaveBeenCalled();
       });
     });
 
@@ -906,6 +1236,8 @@ describe(CqrsProvider, () => {
           .mocked(getOwnReflectMetadata)
           .mockReturnValueOnce(undefined)
           .mockReturnValueOnce(undefined)
+          .mockReturnValueOnce(undefined)
+          .mockReturnValueOnce(undefined)
           .mockReturnValueOnce([
             firstHandlerMetadataFixture,
             secondHandlerMetadataFixture,
@@ -953,6 +1285,8 @@ describe(CqrsProvider, () => {
 
         vitest
           .mocked(getOwnReflectMetadata)
+          .mockReturnValueOnce(undefined)
+          .mockReturnValueOnce(undefined)
           .mockReturnValueOnce(undefined)
           .mockReturnValueOnce(undefined)
           .mockReturnValueOnce([
@@ -1291,6 +1625,8 @@ describe(CqrsProvider, () => {
             })
             .mockReturnValueOnce(undefined)
             .mockReturnValueOnce(undefined)
+            .mockReturnValueOnce(undefined)
+            .mockReturnValueOnce(undefined)
             .mockReturnValueOnce({
               identifier: 'stock',
             });
@@ -1366,6 +1702,8 @@ describe(CqrsProvider, () => {
             .mockReturnValueOnce({
               identifier: 'stock',
             })
+            .mockReturnValueOnce(undefined)
+            .mockReturnValueOnce(undefined)
             .mockReturnValueOnce(undefined)
             .mockReturnValueOnce({
               identifier: 'stock',
@@ -1447,6 +1785,8 @@ describe(CqrsProvider, () => {
             .mockReturnValueOnce({
               identifier: 'stock',
             })
+            .mockReturnValueOnce(undefined)
+            .mockReturnValueOnce(undefined)
             .mockReturnValueOnce(undefined)
             .mockReturnValueOnce(undefined)
             .mockReturnValueOnce({
@@ -1574,6 +1914,8 @@ describe(CqrsProvider, () => {
             .mocked(getOwnReflectMetadata)
             .mockReturnValueOnce(undefined)
             .mockReturnValueOnce(undefined)
+            .mockReturnValueOnce(undefined)
+            .mockReturnValueOnce(undefined)
             .mockReturnValueOnce([handlerMetadataFixture])
             .mockReturnValueOnce({
               identifier: 'stock.get',
@@ -1604,10 +1946,20 @@ describe(CqrsProvider, () => {
           expect(getOwnReflectMetadata).toHaveBeenNthCalledWith(
             3,
             Reflect,
-            queryHandlerMetadataReflectKey,
+            commandRouteMetadataReflectKey,
           );
           expect(getOwnReflectMetadata).toHaveBeenNthCalledWith(
             4,
+            Reflect,
+            eventRouteMetadataReflectKey,
+          );
+          expect(getOwnReflectMetadata).toHaveBeenNthCalledWith(
+            5,
+            Reflect,
+            queryHandlerMetadataReflectKey,
+          );
+          expect(getOwnReflectMetadata).toHaveBeenNthCalledWith(
+            6,
             GetStock,
             queryMetadataReflectKey,
           );
@@ -1633,6 +1985,8 @@ describe(CqrsProvider, () => {
 
           vitest
             .mocked(getOwnReflectMetadata)
+            .mockReturnValueOnce(undefined)
+            .mockReturnValueOnce(undefined)
             .mockReturnValueOnce(undefined)
             .mockReturnValueOnce(undefined)
             .mockReturnValueOnce([
@@ -1675,6 +2029,8 @@ describe(CqrsProvider, () => {
             .mocked(getOwnReflectMetadata)
             .mockReturnValueOnce(undefined)
             .mockReturnValueOnce(undefined)
+            .mockReturnValueOnce(undefined)
+            .mockReturnValueOnce(undefined)
             .mockReturnValueOnce([
               {
                 query: GetStock,
@@ -1715,6 +2071,8 @@ describe(CqrsProvider, () => {
 
           vitest
             .mocked(getOwnReflectMetadata)
+            .mockReturnValueOnce(undefined)
+            .mockReturnValueOnce(undefined)
             .mockReturnValueOnce(undefined)
             .mockReturnValueOnce(undefined)
             .mockReturnValueOnce([
@@ -1857,6 +2215,16 @@ describe(CqrsProvider, () => {
           );
           expect(getOwnReflectMetadata).toHaveBeenNthCalledWith(
             4,
+            Reflect,
+            commandRouteMetadataReflectKey,
+          );
+          expect(getOwnReflectMetadata).toHaveBeenNthCalledWith(
+            5,
+            Reflect,
+            eventRouteMetadataReflectKey,
+          );
+          expect(getOwnReflectMetadata).toHaveBeenNthCalledWith(
+            6,
             Reflect,
             queryHandlerMetadataReflectKey,
           );
@@ -2712,6 +3080,8 @@ describe(CqrsProvider, () => {
             .mockReturnValueOnce(undefined)
             .mockReturnValueOnce(undefined)
             .mockReturnValueOnce(undefined)
+            .mockReturnValueOnce(undefined)
+            .mockReturnValueOnce(undefined)
             .mockReturnValueOnce({
               identifier: 'stock.reserved',
             });
@@ -2738,12 +3108,12 @@ describe(CqrsProvider, () => {
 
         it('should read command and event metadata from the config type', () => {
           expect(getOwnReflectMetadata).toHaveBeenNthCalledWith(
-            3,
+            5,
             StockReserved,
             commandMetadataReflectKey,
           );
           expect(getOwnReflectMetadata).toHaveBeenNthCalledWith(
-            4,
+            6,
             StockReserved,
             eventMetadataReflectKey,
           );
@@ -2868,6 +3238,8 @@ describe(CqrsProvider, () => {
 
           vitest
             .mocked(getOwnReflectMetadata)
+            .mockReturnValueOnce(undefined)
+            .mockReturnValueOnce(undefined)
             .mockReturnValueOnce(undefined)
             .mockReturnValueOnce(undefined)
             .mockReturnValueOnce(undefined)

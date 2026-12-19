@@ -146,9 +146,32 @@ const amqpTransport: Amqp1Dot0TransportProvider =
 
 This enables a few topologies with the same handler code:
 
-- **Producer only**: listeners disabled. A service sends commands handled by another service. The handlers still have to be declared so routes can be inferred, but they don't need to be bound in the container.
+- **Producer only**: listeners disabled. A service sends commands handled by another service. Declare the destination on the command, as in [publishing without a handler](#publishing-without-a-handler), and declare no handler.
 - **Consumer**: listeners enabled. The transport opens one receiver per declared address and dispatches messages to the handlers bound in the container.
 - **Both**: a single service sends commands to itself through the broker, for durability or load balancing across replicas.
+
+### Publishing without a handler
+
+`@Command` and `@Event` take the same `transports` option as the handler decorators. Those declarations route sends only: the transport never opens a receiver for them, even with listeners enabled.
+
+```ts
+@Command({
+  identifier: 'billing.invoice.issue',
+  transports: [
+    new Amqp1Dot0TransportDeclaration({
+      address: 'billing.invoice.issue',
+      connectionIdentifier: 'billing',
+    }),
+  ],
+})
+class IssueInvoice {
+  constructor(public readonly orderId: string) {}
+}
+
+await cqrsProvider.getCommandBus().send(new IssueInvoice('order-1'));
+```
+
+A handler in the same process may declare the same address and connection. The message is still sent there once, and the handler's declaration is what lets a listening connection receive from it.
 
 ## Deserializing messages
 
@@ -206,7 +229,7 @@ class OrderShippedHandler implements Amqp1Dot0MessageHandler<OrderShipped> {
 }
 ```
 
-`eventBus.send()` publishes the event and returns at once. A failed publish is logged by `CqrsProvider` rather than thrown. Topologies are the same as for commands: a publisher declares the handler with listeners disabled.
+`eventBus.send()` publishes the event and returns at once. A failed publish is logged by `CqrsProvider` rather than thrown. Topologies are the same as for commands: a publisher declares the destination with `@Event({ transports })` and no handler.
 
 Whether every subscriber gets its own copy of an event, or subscribers compete for it, is up to the peer and the address: a topic or multicast address, a subscription per consumer, and so on. Handlers sharing an address in one process share one delivery, so one failing handler settles it for all of them. Give each event handler its own address or subscription when their failures should stay apart.
 

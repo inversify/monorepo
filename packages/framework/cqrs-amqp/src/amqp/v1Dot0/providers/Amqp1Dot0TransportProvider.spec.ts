@@ -19,6 +19,7 @@ vitest.mock(import('../serializers/Amqp1Dot0JsonSerializer.js'));
 
 import {
   type HandlerConfig,
+  type MessageRouteConfig,
   type TransportProviderConfig,
 } from '@inversifyjs/framework-cqrs';
 import { ConsoleLogger, type Logger } from '@inversifyjs/logger';
@@ -123,6 +124,24 @@ function buildHandlerConfig(input: {
       type: input.messageType,
     },
     serviceIdentifier: input.serviceIdentifier,
+    transport: new Amqp1Dot0TransportDeclaration({
+      address: input.address,
+      connectionIdentifier: input.connectionIdentifier,
+    }),
+  };
+}
+
+function buildMessageRouteConfig(input: {
+  address: string;
+  connectionIdentifier: string;
+  // oxlint-disable-next-line typescript/no-unsafe-function-type
+  messageType: Function;
+}): MessageRouteConfig {
+  return {
+    message: {
+      identifier: undefined,
+      type: input.messageType,
+    },
     transport: new Amqp1Dot0TransportDeclaration({
       address: input.address,
       connectionIdentifier: input.connectionIdentifier,
@@ -603,9 +622,192 @@ describe(Amqp1Dot0TransportProvider, () => {
         });
       });
     });
+
+    describe('having a provider initialized with message routes, one of them on a handler destination', () => {
+      let providerSetup: ProviderSetup;
+
+      beforeAll(async () => {
+        providerSetup = buildProvider({
+          connections: [buildConnectionConfig('primary')],
+        });
+
+        await providerSetup.provider.initialize(
+          new Container(),
+          [createOrderOnPrimary()],
+          [
+            buildMessageRouteConfig({
+              address: 'orders.create',
+              connectionIdentifier: 'primary',
+              messageType: CreateOrder,
+            }),
+            buildMessageRouteConfig({
+              address: 'orders.cancel',
+              connectionIdentifier: 'primary',
+              messageType: CancelOrder,
+            }),
+          ],
+        );
+      });
+
+      afterAll(async () => {
+        await providerSetup.provider.close();
+
+        vitest.clearAllMocks();
+      });
+
+      describe('when called', () => {
+        let result: unknown;
+
+        beforeAll(() => {
+          result = Array.from(providerSetup.provider.getConfigList());
+        });
+
+        it('should return one config per message type, connection and address', () => {
+          const expected: TransportProviderConfig<Amqp1Dot0TransportParams>[] =
+            [
+              {
+                params: {
+                  address: 'orders.create',
+                  connectionIdentifier: 'primary',
+                },
+                type: CreateOrder,
+              },
+              {
+                params: {
+                  address: 'orders.cancel',
+                  connectionIdentifier: 'primary',
+                },
+                type: CancelOrder,
+              },
+            ];
+
+          expect(result).toStrictEqual(expected);
+        });
+      });
+    });
   });
 
   describe('.initialize', () => {
+    describe('having a message route of another transport', () => {
+      describe('when called', () => {
+        let result: unknown;
+
+        beforeAll(async () => {
+          const { provider }: ProviderSetup = buildProvider({
+            connections: [buildConnectionConfig('primary')],
+          });
+
+          result = await captureError(async () =>
+            provider.initialize(
+              new Container(),
+              [],
+              [
+                {
+                  message: {
+                    identifier: undefined,
+                    type: CreateOrder,
+                  },
+                  transport: { identifier: Symbol('another-transport') },
+                },
+              ],
+            ),
+          );
+        });
+
+        afterAll(() => {
+          vitest.clearAllMocks();
+        });
+
+        it('should throw an Error', () => {
+          expect(result).toBeInstanceOf(Error);
+          expect((result as Error).message).toBe(
+            'Message "CreateOrder" is routed to the AMQP 1.0 transport without an AMQP 1.0 transport declaration',
+          );
+        });
+      });
+    });
+
+    describe('having a message route with an unknown connection identifier', () => {
+      describe('when called', () => {
+        let result: unknown;
+
+        beforeAll(async () => {
+          const { provider }: ProviderSetup = buildProvider({
+            connections: [buildConnectionConfig('primary')],
+          });
+
+          result = await captureError(async () =>
+            provider.initialize(
+              new Container(),
+              [],
+              [
+                buildMessageRouteConfig({
+                  address: 'orders.create',
+                  connectionIdentifier: 'missing',
+                  messageType: CreateOrder,
+                }),
+              ],
+            ),
+          );
+        });
+
+        afterAll(() => {
+          vitest.clearAllMocks();
+        });
+
+        it('should throw an Error', () => {
+          expect(result).toBeInstanceOf(Error);
+          expect((result as Error).message).toBe(
+            'AMQP 1.0 connection "missing" is not registered (declared by message "CreateOrder")',
+          );
+        });
+      });
+    });
+
+    describe('having listeners and a message route', () => {
+      describe('when called', () => {
+        let providerSetup: ProviderSetup;
+
+        beforeAll(async () => {
+          providerSetup = buildProvider({
+            connections: [
+              buildConnectionConfig('primary', {
+                listenersEnabled: true,
+              }),
+            ],
+          });
+
+          await providerSetup.provider.initialize(
+            new Container(),
+            [],
+            [
+              buildMessageRouteConfig({
+                address: 'orders.create',
+                connectionIdentifier: 'primary',
+                messageType: CreateOrder,
+              }),
+            ],
+          );
+        });
+
+        afterAll(async () => {
+          await providerSetup.provider.close();
+
+          vitest.clearAllMocks();
+        });
+
+        it('should connect', () => {
+          expect(providerSetup.rheaContainer.connect).toHaveBeenCalledTimes(1);
+        });
+
+        it('should not open a receiver', () => {
+          expect(
+            providerSetup.rheaContainer.getConnection('primary').open_receiver,
+          ).not.toHaveBeenCalled();
+        });
+      });
+    });
+
     describe('having a declaration of another transport', () => {
       let configFixture: HandlerConfig;
 

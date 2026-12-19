@@ -22,6 +22,8 @@ An event announces something that already happened. Several handlers can listen 
 
 `@EventHandler` takes the same `transports` option as `@CommandHandler`. It defaults to the built-in sync transport, which starts every handler in-process at once. List an [AMQP 1.0](/patterns/cqrs/amqp) declaration to make the handler a subscriber on a broker address. `send()` never waits for a transport, whichever one carries the event.
 
+A publisher declares the destination on the event instead, with `@Event({ transports })`, and needs no handler. Those transports only send the event. `@Event` has no default transport. See [publish without a handler](/patterns/cqrs/amqp#publish-without-a-handler).
+
 ## A handler that throws
 
 With the sync transport, a handler error is written with `logger.error` as soon as it happens, and the other handlers still run:

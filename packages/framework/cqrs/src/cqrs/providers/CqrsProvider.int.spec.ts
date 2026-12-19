@@ -15,8 +15,10 @@ import { Container } from 'inversify';
 
 import { commandHandlerMetadataReflectKey } from '../../reflectMetadata/data/commandHandlerMetadataReflectKey.js';
 import { commandMetadataReflectKey } from '../../reflectMetadata/data/commandMetadataReflectKey.js';
+import { commandRouteMetadataReflectKey } from '../../reflectMetadata/data/commandRouteMetadataReflectKey.js';
 import { eventHandlerMetadataReflectKey } from '../../reflectMetadata/data/eventHandlerMetadataReflectKey.js';
 import { eventMetadataReflectKey } from '../../reflectMetadata/data/eventMetadataReflectKey.js';
+import { eventRouteMetadataReflectKey } from '../../reflectMetadata/data/eventRouteMetadataReflectKey.js';
 import { queryHandlerMetadataReflectKey } from '../../reflectMetadata/data/queryHandlerMetadataReflectKey.js';
 import { queryMetadataReflectKey } from '../../reflectMetadata/data/queryMetadataReflectKey.js';
 import { Command } from '../decorators/Command.js';
@@ -28,6 +30,11 @@ import { QueryHandler } from '../decorators/QueryHandler.js';
 import { type CqrsCommandHandler } from '../models/CqrsCommandHandler.js';
 import { type CqrsEventHandler } from '../models/CqrsEventHandler.js';
 import { type CqrsQueryHandler } from '../models/CqrsQueryHandler.js';
+import { type HandlerConfig } from '../models/HandlerConfig.js';
+import { type MessageRouteConfig } from '../models/MessageRouteConfig.js';
+import { type TransportDeclaration } from '../models/TransportDeclaration.js';
+import { type TransportProvider } from '../models/TransportProvider.js';
+import { type TransportProviderConfig } from '../models/TransportProviderConfig.js';
 import { SyncTransportDeclaration } from '../transports/SyncTransportDeclaration.js';
 import { CqrsProvider } from './CqrsProvider.js';
 
@@ -138,6 +145,112 @@ class StockDepleted {
 
 class StockUnknown {}
 
+const recordingTransportIdentifier: symbol = Symbol('recording');
+
+class RecordingTransportDeclaration implements TransportDeclaration {
+  public readonly identifier: symbol;
+
+  constructor(public readonly destination: string) {
+    this.identifier = recordingTransportIdentifier;
+  }
+}
+
+/**
+ * Sends to named destinations. Its params are the destination names, so
+ * routes reaching the same destination share their params.
+ */
+class RecordingTransportProvider implements TransportProvider<string> {
+  public readonly handlerConfigs: HandlerConfig[];
+  public readonly messageRouteConfigs: MessageRouteConfig[];
+  public readonly sent: [string, object][];
+  readonly #configs: TransportProviderConfig<string>[];
+
+  constructor() {
+    this.handlerConfigs = [];
+    this.messageRouteConfigs = [];
+    this.sent = [];
+    this.#configs = [];
+  }
+
+  public getConfigList(): Iterable<TransportProviderConfig<string>> {
+    return this.#configs;
+  }
+
+  public getIdentifier(): symbol {
+    return recordingTransportIdentifier;
+  }
+
+  public async initialize(
+    _container: Container,
+    configList: Iterable<HandlerConfig>,
+    messageRouteConfigList: Iterable<MessageRouteConfig>,
+  ): Promise<void> {
+    this.handlerConfigs.push(...configList);
+    this.messageRouteConfigs.push(...messageRouteConfigList);
+
+    for (const config of [
+      ...this.handlerConfigs,
+      ...this.messageRouteConfigs,
+    ]) {
+      const destination: string = (
+        config.transport as RecordingTransportDeclaration
+      ).destination;
+
+      if (
+        !this.#configs.some(
+          (existing: TransportProviderConfig<string>): boolean =>
+            existing.type === config.message.type &&
+            existing.params === destination,
+        )
+      ) {
+        this.#configs.push({
+          params: destination,
+          type: config.message.type,
+        });
+      }
+    }
+  }
+
+  public async send(message: object, params: string): Promise<void> {
+    this.sent.push([params, message]);
+  }
+}
+
+@Event({
+  identifier: 'users.created',
+  transports: [new RecordingTransportDeclaration('users')],
+})
+class UsersCreated {
+  constructor(public readonly id: string) {}
+}
+
+@Command({
+  identifier: 'invoice.issue',
+  transports: [new RecordingTransportDeclaration('invoices')],
+})
+class IssueInvoice {
+  constructor(public readonly id: string) {}
+}
+
+const ordersDeclaration: RecordingTransportDeclaration =
+  new RecordingTransportDeclaration('orders');
+
+@Event({
+  identifier: 'order.placed',
+  transports: [ordersDeclaration],
+})
+class OrderPlaced {
+  constructor(public readonly id: string) {}
+}
+
+@EventHandler({
+  event: OrderPlaced,
+  transports: [ordersDeclaration],
+})
+class OrderPlacedHandler implements CqrsEventHandler<OrderPlaced> {
+  public handle(): void {}
+}
+
 @Command({
   identifier: 'stock.reserve',
 })
@@ -220,6 +333,115 @@ describe(CqrsProvider, () => {
     Reflect.deleteMetadata(eventMetadataReflectKey, StockDepleted);
     Reflect.deleteMetadata(commandMetadataReflectKey, StockReservedAlias);
     Reflect.deleteMetadata(eventMetadataReflectKey, StockReservedAlias);
+    Reflect.deleteMetadata(commandRouteMetadataReflectKey, Reflect);
+    Reflect.deleteMetadata(eventRouteMetadataReflectKey, Reflect);
+    Reflect.deleteMetadata(eventMetadataReflectKey, UsersCreated);
+    Reflect.deleteMetadata(commandMetadataReflectKey, IssueInvoice);
+    Reflect.deleteMetadata(eventMetadataReflectKey, OrderPlaced);
+  });
+
+  describe('having transports declared on messages', () => {
+    let provider: CqrsProvider;
+    let transportProvider: RecordingTransportProvider;
+
+    beforeAll(async () => {
+      transportProvider = new RecordingTransportProvider();
+      provider = new CqrsProvider([transportProvider]);
+
+      await provider.provide(new Container());
+    });
+
+    describe('.provide', () => {
+      it('should pass the message routes apart from the handler routes', () => {
+        expect(transportProvider.handlerConfigs).toStrictEqual([
+          {
+            handler: OrderPlacedHandler,
+            message: {
+              identifier: 'order.placed',
+              type: OrderPlaced,
+            },
+            serviceIdentifier: undefined,
+            transport: ordersDeclaration,
+          },
+        ]);
+        expect(transportProvider.messageRouteConfigs).toStrictEqual([
+          {
+            message: {
+              identifier: 'invoice.issue',
+              type: IssueInvoice,
+            },
+            transport: new RecordingTransportDeclaration('invoices'),
+          },
+          {
+            message: {
+              identifier: 'users.created',
+              type: UsersCreated,
+            },
+            transport: new RecordingTransportDeclaration('users'),
+          },
+          {
+            message: {
+              identifier: 'order.placed',
+              type: OrderPlaced,
+            },
+            transport: ordersDeclaration,
+          },
+        ]);
+      });
+    });
+
+    describe('.getCommandBus().send', () => {
+      describe('when called, and the command declares a transport and has no handler', () => {
+        let command: IssueInvoice;
+
+        beforeAll(async () => {
+          transportProvider.sent.length = 0;
+          command = new IssueInvoice('invoice-1');
+
+          await provider.getCommandBus().send(command);
+        });
+
+        it('should send the command through the transport', () => {
+          expect(transportProvider.sent).toStrictEqual([['invoices', command]]);
+        });
+      });
+    });
+
+    describe('.getEventBus().send', () => {
+      describe('when called, and the event declares a transport and has no handler', () => {
+        let event: UsersCreated;
+
+        beforeAll(async () => {
+          transportProvider.sent.length = 0;
+          event = new UsersCreated('user-1');
+
+          provider.getEventBus().send(event);
+
+          await waitForEventHandlers();
+        });
+
+        it('should send the event through the transport', () => {
+          expect(transportProvider.sent).toStrictEqual([['users', event]]);
+        });
+      });
+
+      describe('when called, and the event and its handler declare the same destination', () => {
+        let event: OrderPlaced;
+
+        beforeAll(async () => {
+          transportProvider.sent.length = 0;
+          event = new OrderPlaced('order-1');
+
+          provider.getEventBus().send(event);
+
+          await waitForEventHandlers();
+        });
+
+        it('should send the event to the destination once', () => {
+          expect(transportProvider.sent).toStrictEqual([['orders', event]]);
+        });
+      });
+    });
   });
 
   describe('.getCommandBus', () => {
