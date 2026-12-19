@@ -4,6 +4,7 @@ import {
   describe,
   expect,
   it,
+  type Mock,
   type Mocked,
   vitest,
 } from 'vitest';
@@ -30,12 +31,16 @@ import {
   FakeRheaContainer,
   type FakeRheaIncomingDelivery,
   type FakeRheaLink,
+  type FakeRheaSentMessage,
 } from '../../../test/rhea/FakeRheaContainer.js';
 import { amqp1Dot0TransportIdentifier } from '../data/amqp1Dot0TransportIdentifier.js';
 import { Amqp1Dot0TransportDeclaration } from '../declarations/Amqp1Dot0TransportDeclaration.js';
+import { Amqp1Dot0SendError } from '../errors/Amqp1Dot0SendError.js';
 import { type Amqp1Dot0ConnectionConfig } from '../models/Amqp1Dot0ConnectionConfig.js';
 import { type Amqp1Dot0Message } from '../models/Amqp1Dot0Message.js';
 import { type Amqp1Dot0MessageHandler } from '../models/Amqp1Dot0MessageHandler.js';
+import { type Amqp1Dot0SendFailure } from '../models/Amqp1Dot0SendFailure.js';
+import { type Amqp1Dot0SendRetryOptions } from '../models/Amqp1Dot0SendRetryOptions.js';
 import { type Amqp1Dot0Serializer } from '../models/Amqp1Dot0Serializer.js';
 import { type Amqp1Dot0TransportParams } from '../models/Amqp1Dot0TransportParams.js';
 import { type Amqp1Dot0TransportProviderOptions } from '../models/Amqp1Dot0TransportProviderOptions.js';
@@ -138,6 +143,29 @@ function buildProvider(
     provider: new Amqp1Dot0TransportProvider({ logger: false, ...options }),
     rheaContainer,
   };
+}
+
+function buildSendErrorFixture(
+  message: string,
+  options: {
+    attempts?: number;
+    inDoubt?: boolean;
+    params?: Amqp1Dot0TransportParams;
+    reason: Amqp1Dot0SendError['reason'];
+  },
+): Amqp1Dot0SendError {
+  const attempts: number = options.attempts ?? 1;
+
+  return new Amqp1Dot0SendError(message, {
+    attempts,
+    cause: attempts === 0 ? undefined : new Error(message),
+    inDoubt: options.inDoubt ?? false,
+    params: options.params ?? {
+      address: 'orders.create',
+      connectionIdentifier: 'primary',
+    },
+    reason: options.reason,
+  });
 }
 
 async function captureError(run: () => Promise<unknown>): Promise<unknown> {
@@ -298,6 +326,50 @@ describe(Amqp1Dot0TransportProvider, () => {
         });
       });
     });
+
+    describe.each<[string, Amqp1Dot0SendRetryOptions, string]>([
+      [
+        'a zero sendRetry.maxAttempts',
+        { maxAttempts: 0 },
+        'AMQP 1.0 sendRetry.maxAttempts must be a positive integer',
+      ],
+      [
+        'a fractional sendRetry.maxPendingRetries',
+        { maxPendingRetries: 1.5 },
+        'AMQP 1.0 sendRetry.maxPendingRetries must be a positive integer',
+      ],
+      [
+        'a negative sendRetry.maxElapsedTime',
+        { maxElapsedTime: -1 },
+        'AMQP 1.0 sendRetry.maxElapsedTime must be a positive integer',
+      ],
+    ])(
+      'having %s',
+      (
+        _: string,
+        sendRetry: Amqp1Dot0SendRetryOptions,
+        expectedMessage: string,
+      ) => {
+        describe('when called', () => {
+          let result: unknown;
+
+          beforeAll(() => {
+            try {
+              new Amqp1Dot0TransportProvider({
+                connections: [buildConnectionConfig('primary')],
+                sendRetry,
+              });
+            } catch (error: unknown) {
+              result = error;
+            }
+          });
+
+          it('should throw an Error', () => {
+            expect(result).toStrictEqual(new Error(expectedMessage));
+          });
+        });
+      },
+    );
 
     describe('having options without logger and serializer', () => {
       let optionsFixture: Amqp1Dot0TransportProviderOptions;
@@ -1056,7 +1128,10 @@ describe(Amqp1Dot0TransportProvider, () => {
 
         it('should leave the provider closed', () => {
           expect(sendResult).toStrictEqual(
-            new Error('AMQP 1.0 transport is closed'),
+            buildSendErrorFixture('AMQP 1.0 transport is closed', {
+              attempts: 0,
+              reason: 'closed',
+            }),
           );
         });
       });
@@ -1243,7 +1318,10 @@ describe(Amqp1Dot0TransportProvider, () => {
           'Failed to open AMQP 1.0 receiver for address "orders.create" on connection "primary" (session ended)',
         );
         expect(sendResult).toStrictEqual(
-          new Error('AMQP 1.0 transport is closed'),
+          buildSendErrorFixture('AMQP 1.0 transport is closed', {
+            attempts: 0,
+            reason: 'closed',
+          }),
         );
       });
     });
@@ -1288,7 +1366,10 @@ describe(Amqp1Dot0TransportProvider, () => {
           'Failed to open AMQP 1.0 receiver for address "orders.create" on connection "primary" (receiver_close)',
         );
         expect(sendResult).toStrictEqual(
-          new Error('AMQP 1.0 transport is closed'),
+          buildSendErrorFixture('AMQP 1.0 transport is closed', {
+            attempts: 0,
+            reason: 'closed',
+          }),
         );
       });
     });
@@ -2352,8 +2433,9 @@ describe(Amqp1Dot0TransportProvider, () => {
 
         it('should reject the send with the default outcome', () => {
           expect(result).toStrictEqual(
-            new Error(
+            buildSendErrorFixture(
               'AMQP 1.0 peer rejected the message sent to address "orders.create" on connection "primary"',
+              { reason: 'rejected' },
             ),
           );
         });
@@ -2440,8 +2522,9 @@ describe(Amqp1Dot0TransportProvider, () => {
 
         it('should reject the send with the default outcome', () => {
           expect(result).toStrictEqual(
-            new Error(
+            buildSendErrorFixture(
               'AMQP 1.0 peer rejected the message sent to address "orders.create" on connection "primary"',
+              { reason: 'rejected' },
             ),
           );
         });
@@ -2490,8 +2573,9 @@ describe(Amqp1Dot0TransportProvider, () => {
 
         it('should reject the send with the default outcome', () => {
           expect(result).toStrictEqual(
-            new Error(
+            buildSendErrorFixture(
               'AMQP 1.0 peer rejected the message sent to address "orders.create" on connection "primary"',
+              { reason: 'rejected' },
             ),
           );
         });
@@ -2537,8 +2621,9 @@ describe(Amqp1Dot0TransportProvider, () => {
 
         it('should reject the send with the default outcome', () => {
           expect(result).toStrictEqual(
-            new Error(
+            buildSendErrorFixture(
               'AMQP 1.0 peer rejected the message sent to address "orders.create" on connection "primary"',
+              { reason: 'rejected' },
             ),
           );
         });
@@ -3197,11 +3282,19 @@ describe(Amqp1Dot0TransportProvider, () => {
           });
 
           it('should throw an Error', () => {
-            expect(result).toStrictEqual(new Error(expectedMessage));
+            expect(result).toStrictEqual(
+              buildSendErrorFixture(expectedMessage, {
+                reason: 'disconnected',
+              }),
+            );
           });
 
           it('should reject later sends without opening a sender', () => {
-            expect(nextResult).toStrictEqual(new Error(expectedMessage));
+            expect(nextResult).toStrictEqual(
+              buildSendErrorFixture(expectedMessage, {
+                reason: 'disconnected',
+              }),
+            );
             expect(
               providerSetup.rheaContainer.getConnection('primary').open_sender,
             ).toHaveBeenCalledTimes(1);
@@ -3247,8 +3340,9 @@ describe(Amqp1Dot0TransportProvider, () => {
 
         it('should throw an Error', () => {
           expect(result).toStrictEqual(
-            new Error(
+            buildSendErrorFixture(
               'AMQP 1.0 connection "primary" is down and will not reconnect',
+              { reason: 'disconnected' },
             ),
           );
         });
@@ -3408,8 +3502,9 @@ describe(Amqp1Dot0TransportProvider, () => {
 
         it('should throw an Error', () => {
           expect(result).toStrictEqual(
-            new Error(
+            buildSendErrorFixture(
               'AMQP 1.0 send to address "orders.create" on connection "primary" timed out after 20ms',
+              { reason: 'timeout' },
             ),
           );
           expect(attachedSender?.send).not.toHaveBeenCalled();
@@ -3449,8 +3544,9 @@ describe(Amqp1Dot0TransportProvider, () => {
 
         it('should throw an Error', () => {
           expect(result).toStrictEqual(
-            new Error(
+            buildSendErrorFixture(
               'AMQP 1.0 send to address "orders.create" on connection "primary" timed out after 20ms',
+              { inDoubt: true, reason: 'timeout' },
             ),
           );
         });
@@ -3492,6 +3588,772 @@ describe(Amqp1Dot0TransportProvider, () => {
 
         it('should return undefined', () => {
           expect(result).toBeUndefined();
+        });
+      });
+    });
+
+    describe('having a send retry policy', () => {
+      let messageFixture: Amqp1Dot0Message;
+      let serializerMock: Mocked<Amqp1Dot0Serializer>;
+
+      beforeAll(() => {
+        messageFixture = buildValueMessage('order');
+        serializerMock = buildSerializerMock();
+        serializerMock.serialize.mockReturnValue(messageFixture);
+      });
+
+      function sentAt(
+        sender: FakeRheaLink,
+        index: number,
+      ): FakeRheaSentMessage {
+        return sender.sent[index] as FakeRheaSentMessage;
+      }
+
+      describe('when called, and the peer releases the message once', () => {
+        let onSendFailureMock: Mock<(failure: Amqp1Dot0SendFailure) => void>;
+        let providerSetup: ProviderSetup;
+        let result: unknown;
+        let sender: FakeRheaLink;
+
+        beforeAll(async () => {
+          onSendFailureMock = vitest.fn();
+
+          providerSetup = await initializeSender({
+            onSendFailure: onSendFailureMock,
+            sendRetry: { backoff: (): number => 0 },
+            serializer: serializerMock,
+          });
+
+          const sendResult: Promise<unknown> = captureError(async () =>
+            providerSetup.provider.send(commandFixture, paramsFixture),
+          );
+
+          sender = await waitForSentMessages(providerSetup, 1);
+          sender.settle(sentAt(sender, 0), 'released');
+
+          await waitForSentMessages(providerSetup, 2);
+          sender.settle(sentAt(sender, 1), 'accepted');
+
+          result = await sendResult;
+        });
+
+        afterAll(async () => {
+          await providerSetup.provider.close();
+
+          vitest.clearAllMocks();
+        });
+
+        it('should send the same message again', () => {
+          expect(serializerMock.serialize).toHaveBeenCalledTimes(1);
+          expect(sentAt(sender, 1).message).toBe(sentAt(sender, 0).message);
+        });
+
+        it('should resolve', () => {
+          expect(result).toBeUndefined();
+        });
+
+        it('should not call onSendFailure()', () => {
+          expect(onSendFailureMock).not.toHaveBeenCalled();
+        });
+      });
+
+      describe.each<
+        [string, (sender: FakeRheaLink) => void, Amqp1Dot0SendError]
+      >([
+        [
+          'rejects',
+          (sender: FakeRheaLink): void => {
+            sender.settle(sender.sent[0] as FakeRheaSentMessage, 'rejected');
+          },
+          buildSendErrorFixture(
+            'AMQP 1.0 peer rejected the message sent to address "orders.create" on connection "primary"',
+            { reason: 'rejected' },
+          ),
+        ],
+        [
+          'modifies as undeliverable here',
+          (sender: FakeRheaLink): void => {
+            sender.settle(
+              sender.sent[0] as FakeRheaSentMessage,
+              'modified',
+              undefined,
+              { undeliverable_here: true },
+            );
+          },
+          buildSendErrorFixture(
+            'AMQP 1.0 peer modified the message sent to address "orders.create" on connection "primary"',
+            { reason: 'undeliverable' },
+          ),
+        ],
+        [
+          'drops the connection before settling',
+          (sender: FakeRheaLink): void => {
+            sender.connection.disconnect(true);
+          },
+          buildSendErrorFixture(
+            'AMQP 1.0 connection "primary" was lost before the message was settled',
+            { inDoubt: true, reason: 'disconnected' },
+          ),
+        ],
+      ])(
+        'when called, and the peer %s',
+        (
+          _: string,
+          fail: (sender: FakeRheaLink) => void,
+          expectedError: Amqp1Dot0SendError,
+        ) => {
+          let onSendFailureMock: Mock<(failure: Amqp1Dot0SendFailure) => void>;
+          let providerSetup: ProviderSetup;
+          let result: unknown;
+          let sender: FakeRheaLink;
+
+          beforeAll(async () => {
+            onSendFailureMock = vitest.fn();
+
+            providerSetup = await initializeSender({
+              onSendFailure: onSendFailureMock,
+              sendRetry: { backoff: (): number => 0 },
+              serializer: serializerMock,
+            });
+
+            const sendResult: Promise<unknown> = captureError(async () =>
+              providerSetup.provider.send(commandFixture, paramsFixture),
+            );
+
+            sender = await waitForSentMessages(providerSetup, 1);
+            fail(sender);
+
+            result = await sendResult;
+          });
+
+          afterAll(async () => {
+            await providerSetup.provider.close();
+
+            vitest.clearAllMocks();
+          });
+
+          it('should not send the message again', () => {
+            expect(sender.sent).toHaveLength(1);
+          });
+
+          it('should call onSendFailure()', () => {
+            expect(onSendFailureMock).toHaveBeenCalledExactlyOnceWith({
+              error: result,
+              message: commandFixture,
+            });
+          });
+
+          it('should throw an Amqp1Dot0SendError', () => {
+            expect(result).toStrictEqual(expectedError);
+          });
+        },
+      );
+
+      describe.each<['modified' | 'released']>([['modified'], ['released']])(
+        'when called, and the peer settles the message as %s once with the default policy',
+        (outcome: 'modified' | 'released') => {
+          let providerSetup: ProviderSetup;
+          let result: unknown;
+          let sender: FakeRheaLink;
+
+          beforeAll(async () => {
+            providerSetup = await initializeSender({
+              sendRetry: {},
+              serializer: serializerMock,
+            });
+
+            const sendResult: Promise<unknown> = captureError(async () =>
+              providerSetup.provider.send(commandFixture, paramsFixture),
+            );
+
+            sender = await waitForSentMessages(providerSetup, 1);
+            sender.settle(sentAt(sender, 0), outcome);
+
+            await waitForSentMessages(providerSetup, 2);
+            sender.settle(sentAt(sender, 1), 'accepted');
+
+            result = await sendResult;
+          });
+
+          afterAll(async () => {
+            await providerSetup.provider.close();
+
+            vitest.clearAllMocks();
+          });
+
+          it('should send the message twice', () => {
+            expect(sender.sent).toHaveLength(2);
+          });
+
+          it('should resolve', () => {
+            expect(result).toBeUndefined();
+          });
+        },
+      );
+
+      describe('when called, and the peer releases the message on every attempt', () => {
+        let backoffMock: Mock<(attempt: number) => number>;
+        let onSendFailureMock: Mock<(failure: Amqp1Dot0SendFailure) => void>;
+        let providerSetup: ProviderSetup;
+        let result: unknown;
+
+        beforeAll(async () => {
+          backoffMock = vitest.fn().mockReturnValue(0);
+          onSendFailureMock = vitest.fn();
+
+          providerSetup = await initializeSender({
+            onSendFailure: onSendFailureMock,
+            sendRetry: { backoff: backoffMock, maxAttempts: 3 },
+            serializer: serializerMock,
+          });
+
+          const sendResult: Promise<unknown> = captureError(async () =>
+            providerSetup.provider.send(commandFixture, paramsFixture),
+          );
+
+          for (let index: number = 0; index < 3; ++index) {
+            const sender: FakeRheaLink = await waitForSentMessages(
+              providerSetup,
+              index + 1,
+            );
+
+            sender.settle(sentAt(sender, index), 'released');
+          }
+
+          result = await sendResult;
+        });
+
+        afterAll(async () => {
+          await providerSetup.provider.close();
+
+          vitest.clearAllMocks();
+        });
+
+        it('should call backoff() before every retry', () => {
+          expect(backoffMock).toHaveBeenCalledTimes(2);
+          expect(backoffMock).toHaveBeenNthCalledWith(1, 1);
+          expect(backoffMock).toHaveBeenNthCalledWith(2, 2);
+        });
+
+        it('should call onSendFailure() once', () => {
+          expect(onSendFailureMock).toHaveBeenCalledExactlyOnceWith({
+            error: result,
+            message: commandFixture,
+          });
+        });
+
+        it('should throw an Amqp1Dot0SendError', () => {
+          expect(result).toStrictEqual(
+            new Amqp1Dot0SendError(
+              'AMQP 1.0 peer released the message sent to address "orders.create" on connection "primary" (gave up after 3 attempts)',
+              {
+                attempts: 3,
+                cause: new Error(
+                  'AMQP 1.0 peer released the message sent to address "orders.create" on connection "primary"',
+                ),
+                inDoubt: false,
+                params: paramsFixture,
+                reason: 'released',
+              },
+            ),
+          );
+        });
+      });
+
+      describe('when called, and the send times out after the message was sent', () => {
+        let providerSetup: ProviderSetup;
+        let result: unknown;
+        let sender: FakeRheaLink;
+        let shouldRetryMock: Mock<(error: Amqp1Dot0SendError) => boolean>;
+
+        beforeAll(async () => {
+          shouldRetryMock = vitest
+            .fn<(error: Amqp1Dot0SendError) => boolean>()
+            .mockReturnValueOnce(true)
+            .mockReturnValue(false);
+
+          providerSetup = await initializeSender({
+            sendRetry: {
+              backoff: (): number => 0,
+              shouldRetry: shouldRetryMock,
+            },
+            sendTimeout: 20,
+            serializer: serializerMock,
+          });
+
+          result = await captureError(async () =>
+            providerSetup.provider.send(commandFixture, paramsFixture),
+          );
+
+          sender = await waitForSentMessages(providerSetup, 2);
+        });
+
+        afterAll(async () => {
+          await providerSetup.provider.close();
+
+          vitest.clearAllMocks();
+        });
+
+        it('should call shouldRetry() with an in doubt error', () => {
+          expect(shouldRetryMock).toHaveBeenCalledTimes(2);
+          expect(shouldRetryMock).toHaveBeenNthCalledWith(
+            1,
+            expect.objectContaining({
+              attempts: 1,
+              inDoubt: true,
+              reason: 'timeout',
+            }),
+          );
+        });
+
+        it('should send the message twice', () => {
+          expect(sender.sent).toHaveLength(2);
+        });
+
+        it('should throw an Amqp1Dot0SendError', () => {
+          expect(result).toStrictEqual(
+            new Amqp1Dot0SendError(
+              'AMQP 1.0 send to address "orders.create" on connection "primary" timed out after 20ms (gave up after 2 attempts)',
+              {
+                attempts: 2,
+                cause: new Error(
+                  'AMQP 1.0 send to address "orders.create" on connection "primary" timed out after 20ms',
+                ),
+                inDoubt: true,
+                params: paramsFixture,
+                reason: 'timeout',
+              },
+            ),
+          );
+        });
+      });
+
+      describe('when called, and the send times out with the default policy', () => {
+        let providerSetup: ProviderSetup;
+        let result: unknown;
+        let sender: FakeRheaLink;
+
+        beforeAll(async () => {
+          providerSetup = await initializeSender({
+            sendRetry: { backoff: (): number => 0 },
+            sendTimeout: 20,
+            serializer: serializerMock,
+          });
+
+          result = await captureError(async () =>
+            providerSetup.provider.send(commandFixture, paramsFixture),
+          );
+
+          sender = await waitForSentMessages(providerSetup, 1);
+        });
+
+        afterAll(async () => {
+          await providerSetup.provider.close();
+
+          vitest.clearAllMocks();
+        });
+
+        it('should not send the message again', () => {
+          expect(sender.sent).toHaveLength(1);
+        });
+
+        it('should throw an in doubt Amqp1Dot0SendError', () => {
+          expect(result).toStrictEqual(
+            buildSendErrorFixture(
+              'AMQP 1.0 send to address "orders.create" on connection "primary" timed out after 20ms',
+              { inDoubt: true, reason: 'timeout' },
+            ),
+          );
+        });
+      });
+
+      describe('when called, and the sender never gets credit with the default policy', () => {
+        let providerSetup: ProviderSetup;
+        let result: unknown;
+        let senders: FakeRheaLink[];
+
+        beforeAll(async () => {
+          providerSetup = await initializeSender({
+            sendRetry: { backoff: (): number => 0, maxAttempts: 2 },
+            sendTimeout: 20,
+            serializer: serializerMock,
+          });
+
+          senders = [];
+
+          providerSetup.rheaContainer.onLinkAttached = (
+            link: FakeRheaLink,
+          ): void => {
+            link.sendable.mockReturnValue(false);
+            senders.push(link);
+          };
+
+          result = await captureError(async () =>
+            providerSetup.provider.send(commandFixture, paramsFixture),
+          );
+        });
+
+        afterAll(async () => {
+          await providerSetup.provider.close();
+
+          vitest.clearAllMocks();
+        });
+
+        it('should not send the message', () => {
+          expect(senders[0]?.send).not.toHaveBeenCalled();
+        });
+
+        it('should throw an Amqp1Dot0SendError after retrying', () => {
+          expect(result).toStrictEqual(
+            new Amqp1Dot0SendError(
+              'AMQP 1.0 send to address "orders.create" on connection "primary" timed out after 20ms (gave up after 2 attempts)',
+              {
+                attempts: 2,
+                cause: new Error(
+                  'AMQP 1.0 send to address "orders.create" on connection "primary" timed out after 20ms',
+                ),
+                inDoubt: false,
+                params: paramsFixture,
+                reason: 'timeout',
+              },
+            ),
+          );
+        });
+      });
+
+      describe('when called, and the next retry would exceed maxElapsedTime', () => {
+        let providerSetup: ProviderSetup;
+        let result: unknown;
+
+        beforeAll(async () => {
+          providerSetup = await initializeSender({
+            sendRetry: { backoff: (): number => 1000, maxElapsedTime: 100 },
+            serializer: serializerMock,
+          });
+
+          const sendResult: Promise<unknown> = captureError(async () =>
+            providerSetup.provider.send(commandFixture, paramsFixture),
+          );
+
+          const sender: FakeRheaLink = await waitForSentMessages(
+            providerSetup,
+            1,
+          );
+
+          sender.settle(sentAt(sender, 0), 'released');
+
+          result = await sendResult;
+        });
+
+        afterAll(async () => {
+          await providerSetup.provider.close();
+
+          vitest.clearAllMocks();
+        });
+
+        it('should throw an Amqp1Dot0SendError', () => {
+          expect((result as Amqp1Dot0SendError).message).toBe(
+            'AMQP 1.0 peer released the message sent to address "orders.create" on connection "primary" (gave up after 1 attempt: the retry time budget is exhausted)',
+          );
+        });
+      });
+
+      describe('when called twice, and maxPendingRetries is reached', () => {
+        let onSendFailureMock: Mock<(failure: Amqp1Dot0SendFailure) => void>;
+        let providerSetup: ProviderSetup;
+        let firstResult: unknown;
+        let secondResult: unknown;
+
+        beforeAll(async () => {
+          onSendFailureMock = vitest.fn();
+
+          providerSetup = await initializeSender({
+            onSendFailure: onSendFailureMock,
+            sendRetry: { backoff: (): number => 60_000, maxPendingRetries: 1 },
+            serializer: serializerMock,
+          });
+
+          const firstSend: Promise<unknown> = captureError(async () =>
+            providerSetup.provider.send(commandFixture, paramsFixture),
+          );
+
+          const secondSend: Promise<unknown> = captureError(async () =>
+            providerSetup.provider.send(commandFixture, paramsFixture),
+          );
+
+          const sender: FakeRheaLink = await waitForSentMessages(
+            providerSetup,
+            2,
+          );
+
+          sender.settle(sentAt(sender, 0), 'released');
+          await flushMicrotasks();
+          sender.settle(sentAt(sender, 1), 'released');
+
+          secondResult = await secondSend;
+
+          await providerSetup.provider.close();
+
+          firstResult = await firstSend;
+        });
+
+        afterAll(() => {
+          vitest.clearAllMocks();
+        });
+
+        it('should give up the send over the limit', () => {
+          expect((secondResult as Amqp1Dot0SendError).message).toBe(
+            'AMQP 1.0 peer released the message sent to address "orders.create" on connection "primary" (gave up after 1 attempt: too many sends are waiting for a retry)',
+          );
+        });
+
+        it('should give up the waiting send on close', () => {
+          expect(firstResult).toStrictEqual(
+            new Amqp1Dot0SendError(
+              'AMQP 1.0 transport is closed (gave up after 1 attempt: closed while waiting for a retry)',
+              {
+                attempts: 1,
+                cause: new Error(
+                  'AMQP 1.0 peer released the message sent to address "orders.create" on connection "primary"',
+                ),
+                inDoubt: false,
+                params: paramsFixture,
+                reason: 'closed',
+              },
+            ),
+          );
+        });
+
+        it('should call onSendFailure() for both sends', () => {
+          expect(onSendFailureMock).toHaveBeenCalledTimes(2);
+        });
+      });
+
+      describe.each<[string, Amqp1Dot0SendRetryOptions, string]>([
+        [
+          'shouldRetry() throws',
+          {
+            shouldRetry: (): boolean => {
+              throw new Error('Broken policy');
+            },
+          },
+          'AMQP 1.0 send retry policy failed: Broken policy',
+        ],
+        [
+          'backoff() returns an invalid delay',
+          { backoff: (): number => Number.NaN },
+          'AMQP 1.0 sendRetry.backoff returned an invalid delay: NaN',
+        ],
+      ])(
+        'when called, and %s',
+        (
+          _: string,
+          sendRetry: Amqp1Dot0SendRetryOptions,
+          expectedLog: string,
+        ) => {
+          let loggerMock: Mocked<Logger>;
+          let providerSetup: ProviderSetup;
+          let result: unknown;
+
+          beforeAll(async () => {
+            loggerMock = buildLoggerMock();
+
+            providerSetup = await initializeSender({
+              logger: loggerMock,
+              sendRetry,
+              serializer: serializerMock,
+            });
+
+            const sendResult: Promise<unknown> = captureError(async () =>
+              providerSetup.provider.send(commandFixture, paramsFixture),
+            );
+
+            const sender: FakeRheaLink = await waitForSentMessages(
+              providerSetup,
+              1,
+            );
+
+            sender.settle(sentAt(sender, 0), 'released');
+
+            result = await sendResult;
+          });
+
+          afterAll(async () => {
+            await providerSetup.provider.close();
+
+            vitest.clearAllMocks();
+          });
+
+          it('should call logger.error()', () => {
+            expect(loggerMock.error).toHaveBeenCalledExactlyOnceWith(
+              expectedLog,
+            );
+          });
+
+          it('should throw an Amqp1Dot0SendError', () => {
+            expect((result as Amqp1Dot0SendError).message).toBe(
+              'AMQP 1.0 peer released the message sent to address "orders.create" on connection "primary" (gave up after 1 attempt: the retry policy failed)',
+            );
+          });
+        },
+      );
+
+      describe('when called, and the connection goes down for good', () => {
+        let providerSetup: ProviderSetup;
+        let result: unknown;
+        let shouldRetryMock: Mock<(error: Amqp1Dot0SendError) => boolean>;
+
+        beforeAll(async () => {
+          shouldRetryMock = vitest.fn().mockReturnValue(true);
+
+          providerSetup = await initializeSender({
+            sendRetry: {
+              backoff: (): number => 0,
+              shouldRetry: shouldRetryMock,
+            },
+            serializer: serializerMock,
+          });
+
+          let sender: FakeRheaLink | undefined;
+
+          providerSetup.rheaContainer.onLinkAttached = (
+            link: FakeRheaLink,
+          ): void => {
+            link.sendable.mockReturnValue(false);
+            sender = link;
+          };
+
+          const sendResult: Promise<unknown> = captureError(async () =>
+            providerSetup.provider.send(commandFixture, paramsFixture),
+          );
+
+          await waitUntil((): boolean => sender !== undefined);
+          await flushImmediates();
+
+          providerSetup.rheaContainer
+            .getConnection('primary')
+            .disconnect(false);
+
+          result = await sendResult;
+        });
+
+        afterAll(async () => {
+          await providerSetup.provider.close();
+
+          vitest.clearAllMocks();
+        });
+
+        it('should not call shouldRetry()', () => {
+          expect(shouldRetryMock).not.toHaveBeenCalled();
+        });
+
+        it('should throw an Amqp1Dot0SendError', () => {
+          expect(result).toStrictEqual(
+            buildSendErrorFixture(
+              'AMQP 1.0 connection "primary" is down and will not reconnect',
+              { reason: 'disconnected' },
+            ),
+          );
+        });
+      });
+    });
+
+    describe('having a closed provider with an onSendFailure callback', () => {
+      describe('when called', () => {
+        let onSendFailureMock: Mock<(failure: Amqp1Dot0SendFailure) => void>;
+        let result: unknown;
+
+        beforeAll(async () => {
+          onSendFailureMock = vitest.fn();
+
+          const providerSetup: ProviderSetup = await initializeSender({
+            onSendFailure: onSendFailureMock,
+          });
+
+          await providerSetup.provider.close();
+
+          result = await captureError(async () =>
+            providerSetup.provider.send(commandFixture, paramsFixture),
+          );
+        });
+
+        afterAll(() => {
+          vitest.clearAllMocks();
+        });
+
+        it('should call onSendFailure()', () => {
+          expect(onSendFailureMock).toHaveBeenCalledExactlyOnceWith({
+            error: result,
+            message: commandFixture,
+          });
+        });
+
+        it('should throw an Amqp1Dot0SendError', () => {
+          expect(result).toStrictEqual(
+            buildSendErrorFixture('AMQP 1.0 transport is closed', {
+              attempts: 0,
+              reason: 'closed',
+            }),
+          );
+        });
+      });
+    });
+
+    describe('having an onSendFailure callback that throws', () => {
+      describe('when called, and the peer rejects the message', () => {
+        let loggerMock: Mocked<Logger>;
+        let providerSetup: ProviderSetup;
+        let result: unknown;
+
+        beforeAll(async () => {
+          loggerMock = buildLoggerMock();
+
+          const serializerMock: Mocked<Amqp1Dot0Serializer> =
+            buildSerializerMock();
+
+          serializerMock.serialize.mockReturnValue(buildValueMessage('order'));
+
+          providerSetup = await initializeSender({
+            logger: loggerMock,
+            onSendFailure: async (): Promise<void> => {
+              throw new Error('Outbox unavailable');
+            },
+            serializer: serializerMock,
+          });
+
+          const sendResult: Promise<unknown> = captureError(async () =>
+            providerSetup.provider.send(commandFixture, paramsFixture),
+          );
+
+          const sender: FakeRheaLink = await waitForSentMessages(
+            providerSetup,
+            1,
+          );
+
+          sender.settle(sender.sent[0] as FakeRheaSentMessage, 'rejected');
+
+          result = await sendResult;
+        });
+
+        afterAll(async () => {
+          await providerSetup.provider.close();
+
+          vitest.clearAllMocks();
+        });
+
+        it('should call logger.error()', () => {
+          expect(loggerMock.error).toHaveBeenCalledExactlyOnceWith(
+            'AMQP 1.0 onSendFailure failed: Outbox unavailable',
+          );
+        });
+
+        it('should throw an Amqp1Dot0SendError', () => {
+          expect(result).toStrictEqual(
+            buildSendErrorFixture(
+              'AMQP 1.0 peer rejected the message sent to address "orders.create" on connection "primary"',
+              { reason: 'rejected' },
+            ),
+          );
         });
       });
     });
@@ -3702,6 +4564,259 @@ describe(Amqp1Dot0TransportProvider, () => {
           expect((nextSendResult as Error).message).toBe(
             'AMQP 1.0 transport is closed',
           );
+        });
+      });
+    });
+
+    describe('having an initialized provider with a send waiting for a retry', () => {
+      async function setUpRetryingSend(
+        backoff: number,
+        onSendFailure?: (failure: Amqp1Dot0SendFailure) => void,
+      ): Promise<{
+        handlerMock: Mocked<Amqp1Dot0MessageHandler>;
+        providerSetup: ProviderSetup;
+        sendResult: Promise<unknown>;
+        sender: FakeRheaLink;
+      }> {
+        const handlerMock: Mocked<Amqp1Dot0MessageHandler> = buildHandlerMock();
+        const serializerMock: Mocked<Amqp1Dot0Serializer> =
+          buildSerializerMock();
+
+        serializerMock.serialize.mockReturnValue(buildValueMessage('order'));
+
+        const container: Container = new Container();
+
+        container.bind(CreateOrderHandler).toConstantValue(handlerMock);
+
+        const providerSetup: ProviderSetup = buildProvider({
+          connections: [
+            buildConnectionConfig('primary', { listenersEnabled: true }),
+          ],
+          sendRetry: { backoff: (): number => backoff },
+          serializer: serializerMock,
+          ...(onSendFailure === undefined ? {} : { onSendFailure }),
+        });
+
+        await providerSetup.provider.initialize(container, [
+          createOrderOnPrimary(),
+        ]);
+        await flushImmediates();
+
+        const sendResult: Promise<unknown> = captureError(async () =>
+          providerSetup.provider.send(new CreateOrder('order-1'), {
+            address: 'orders.create',
+            connectionIdentifier: 'primary',
+          }),
+        );
+
+        let sender: FakeRheaLink | undefined;
+
+        await waitUntil((): boolean => {
+          sender =
+            providerSetup.rheaContainer.getConnection('primary').senders[0];
+
+          return sender?.sent.length === 1;
+        });
+
+        const attachedSender: FakeRheaLink = sender as FakeRheaLink;
+
+        attachedSender.settle(
+          attachedSender.sent[0] as FakeRheaSentMessage,
+          'released',
+        );
+
+        return {
+          handlerMock,
+          providerSetup,
+          sender: attachedSender,
+          sendResult,
+        };
+      }
+
+      describe('when called with a drainTimeout, and the sends finish in time', () => {
+        let connection: FakeRheaConnection;
+        let connectionClosedBeforeDrain: boolean;
+        let delivery: FakeRheaIncomingDelivery;
+        let handlerMock: Mocked<Amqp1Dot0MessageHandler>;
+        let laterSendResult: unknown;
+        let sendResult: unknown;
+
+        beforeAll(async () => {
+          const setup: Awaited<ReturnType<typeof setUpRetryingSend>> =
+            await setUpRetryingSend(30);
+
+          handlerMock = setup.handlerMock;
+          connection =
+            setup.providerSetup.rheaContainer.getConnection('primary');
+
+          const closePromise: Promise<void> =
+            setup.providerSetup.provider.close({ drainTimeout: 5000 });
+
+          const laterSend: Promise<unknown> = captureError(async () =>
+            setup.providerSetup.provider.send(new CreateOrder('order-2'), {
+              address: 'orders.create',
+              connectionIdentifier: 'primary',
+            }),
+          );
+
+          delivery = (connection.receivers[0] as FakeRheaLink).receive({
+            body: 'order-3',
+          });
+
+          await waitUntil((): boolean => setup.sender.sent.length === 3);
+
+          connectionClosedBeforeDrain = connection.close.mock.calls.length > 0;
+
+          setup.sender.settle(
+            setup.sender.sent[1] as FakeRheaSentMessage,
+            'accepted',
+          );
+          setup.sender.settle(
+            setup.sender.sent[2] as FakeRheaSentMessage,
+            'accepted',
+          );
+
+          await closePromise;
+
+          sendResult = await setup.sendResult;
+          laterSendResult = await laterSend;
+        });
+
+        afterAll(() => {
+          vitest.clearAllMocks();
+        });
+
+        it('should wait for the sends before closing the connection', () => {
+          expect(connectionClosedBeforeDrain).toBe(false);
+          expect(connection.close).toHaveBeenCalledTimes(1);
+        });
+
+        it('should resolve the retried send', () => {
+          expect(sendResult).toBeUndefined();
+        });
+
+        it('should resolve a send made while draining', () => {
+          expect(laterSendResult).toBeUndefined();
+        });
+
+        it('should leave messages received while draining unsettled', () => {
+          expect(handlerMock.deserialize).not.toHaveBeenCalled();
+          expect(delivery.accept).not.toHaveBeenCalled();
+          expect(delivery.reject).not.toHaveBeenCalled();
+        });
+      });
+
+      describe('when called with a drainTimeout, and the retry is not due in time', () => {
+        let onSendFailureMock: Mock<(failure: Amqp1Dot0SendFailure) => void>;
+        let sendResult: unknown;
+
+        beforeAll(async () => {
+          onSendFailureMock = vitest.fn();
+
+          const setup: Awaited<ReturnType<typeof setUpRetryingSend>> =
+            await setUpRetryingSend(60_000, onSendFailureMock);
+
+          await setup.providerSetup.provider.close({ drainTimeout: 20 });
+
+          sendResult = await setup.sendResult;
+        });
+
+        afterAll(() => {
+          vitest.clearAllMocks();
+        });
+
+        it('should call onSendFailure()', () => {
+          expect(onSendFailureMock).toHaveBeenCalledExactlyOnceWith({
+            error: sendResult,
+            message: new CreateOrder('order-1'),
+          });
+        });
+
+        it('should give up the send', () => {
+          expect(sendResult).toStrictEqual(
+            new Amqp1Dot0SendError(
+              'AMQP 1.0 transport is closed (gave up after 1 attempt: closed while waiting for a retry)',
+              {
+                attempts: 1,
+                cause: new Error(
+                  'AMQP 1.0 peer released the message sent to address "orders.create" on connection "primary"',
+                ),
+                inDoubt: false,
+                params: {
+                  address: 'orders.create',
+                  connectionIdentifier: 'primary',
+                },
+                reason: 'closed',
+              },
+            ),
+          );
+        });
+      });
+    });
+
+    describe('having an initialized provider', () => {
+      describe('when called with an invalid drainTimeout', () => {
+        let providerSetup: ProviderSetup;
+        let result: unknown;
+
+        beforeAll(async () => {
+          providerSetup = buildProvider({
+            connections: [buildConnectionConfig('primary')],
+          });
+
+          await providerSetup.provider.initialize(new Container(), [
+            createOrderOnPrimary(),
+          ]);
+
+          result = await captureError(async () =>
+            providerSetup.provider.close({ drainTimeout: -1 }),
+          );
+        });
+
+        afterAll(async () => {
+          await providerSetup.provider.close();
+
+          vitest.clearAllMocks();
+        });
+
+        it('should not close the connection', () => {
+          expect(
+            providerSetup.rheaContainer.getConnection('primary').close,
+          ).not.toHaveBeenCalled();
+        });
+
+        it('should throw an Error', () => {
+          expect(result).toStrictEqual(
+            new Error(
+              'AMQP 1.0 drainTimeout must be an integer between 0 and 2147483647 milliseconds',
+            ),
+          );
+        });
+      });
+
+      describe('when called with a drainTimeout, and no send is in progress', () => {
+        let providerSetup: ProviderSetup;
+
+        beforeAll(async () => {
+          providerSetup = buildProvider({
+            connections: [buildConnectionConfig('primary')],
+          });
+
+          await providerSetup.provider.initialize(new Container(), [
+            createOrderOnPrimary(),
+          ]);
+
+          await providerSetup.provider.close({ drainTimeout: 60_000 });
+        });
+
+        afterAll(() => {
+          vitest.clearAllMocks();
+        });
+
+        it('should close the connection', () => {
+          expect(
+            providerSetup.rheaContainer.getConnection('primary').close,
+          ).toHaveBeenCalledTimes(1);
         });
       });
     });

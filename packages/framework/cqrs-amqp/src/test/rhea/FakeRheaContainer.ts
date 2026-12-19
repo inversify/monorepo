@@ -187,8 +187,12 @@ export class FakeRheaLink extends EventEmitter {
     sentMessage: FakeRheaSentMessage,
     outcome: FakeRheaOutcome,
     error?: AmqpError,
+    fields?: Record<string, unknown>,
   ): void {
-    sentMessage.delivery.remote_state = buildRemoteState(outcome, error);
+    sentMessage.delivery.remote_state = Object.assign(
+      buildRemoteState(outcome, error),
+      fields,
+    );
 
     this.emit(outcome, {
       ...this.#buildContext(),
@@ -200,8 +204,9 @@ export class FakeRheaLink extends EventEmitter {
     sentMessage: FakeRheaSentMessage,
     outcome: FakeRheaOutcome,
     error?: AmqpError,
+    fields?: Record<string, unknown>,
   ): void {
-    this.emitOutcome(sentMessage, outcome, error);
+    this.emitOutcome(sentMessage, outcome, error, fields);
     this.emit('settled', {
       ...this.#buildContext(),
       delivery: sentMessage.delivery,

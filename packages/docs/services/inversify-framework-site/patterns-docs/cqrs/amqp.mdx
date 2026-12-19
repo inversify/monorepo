@@ -12,7 +12,7 @@ import TabItem from '@theme/TabItem';
 
 `@inversifyjs/framework-cqrs-amqp` publishes commands and events over [AMQP 1.0](https://www.amqp.org/). The handler's `transports` list includes an `Amqp1Dot0TransportDeclaration`, and `CqrsProvider` receives an `Amqp1Dot0TransportProvider`. `provide()` opens the connections those handlers reference.
 
-Queries stay in-process. An `@EventHandler` with an `Amqp1Dot0TransportDeclaration` is an AMQP subscriber: `eventBus.send()` publishes the event to that address and returns without waiting. A failed publish is written with the provider's logger.
+Queries stay in-process. An `@EventHandler` with an `Amqp1Dot0TransportDeclaration` is an AMQP subscriber: `eventBus.send()` publishes the event to that address and returns without waiting. A failed publish is written with the provider's logger, and can be [retried](#retry-failed-sends) by the transport.
 
 ## Install
 
@@ -63,3 +63,11 @@ An AMQP handler implements `Amqp1Dot0MessageHandler`, for commands and events al
 Return `undefined` when the message belongs to another handler on the same address. Handlers on that address run in registration order until one throws. A handler that returns a command has accepted the message. After every handler has been tried, the delivery is accepted when at least one handler accepted it. When every handler returns `undefined`, the delivery is rejected with `amqp:not-found`.
 
 A thrown `deserialize` or `handle` is logged, the remaining handlers are skipped, and the delivery is settled with `handlerErrorOutcome`. That option defaults to `reject`. `modified` and `release` are the other settlements.
+
+## Retry failed sends
+
+A failed send rejects with an `Amqp1Dot0SendError`. Its `reason` says why the last attempt failed (`closed`, `disconnected`, `modified`, `rejected`, `released`, `timeout`, `undeliverable`, or `unknown`). Its `inDoubt` flag is `true` when the message left the process and no outcome arrived, so the peer may have it.
+
+Set `sendRetry` on the `Amqp1Dot0TransportProvider` to retry failed sends of both buses. `maxAttempts` defaults to `10`, `backoff` to an exponential backoff with full jitter, and `maxPendingRetries` to `10000` sends waiting for a retry at the same time. `maxElapsedTime` sets a time budget. By default only failures the peer certainly did not accept are retried: `released` and `modified` outcomes, and `disconnected` or `timeout` failures that are not in doubt. Pass `shouldRetry` to retry in-doubt failures as well, and accept that consumers may then receive duplicates.
+
+`onSendFailure` receives every message the transport gives up, with its error, so it can be stored or reported. `close({ drainTimeout })` waits up to that many milliseconds for sends in progress, retries included, before it closes the connections. Whatever is still pending then is given up with reason `closed`.

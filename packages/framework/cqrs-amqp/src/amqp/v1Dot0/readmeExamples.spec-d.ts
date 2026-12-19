@@ -1,12 +1,22 @@
 import { describe, expectTypeOf, it } from 'vitest';
 
 import {
+  type Amqp1Dot0CloseOptions,
   type Amqp1Dot0ConnectionConfig,
   type Amqp1Dot0ConnectionOptions,
   type Amqp1Dot0Message,
+  type Amqp1Dot0SendError,
+  type Amqp1Dot0SendFailure,
+  type Amqp1Dot0SendRetryOptions,
   type Amqp1Dot0Serializer,
   type Amqp1Dot0TransportProviderOptions,
 } from './index.js';
+
+// Outside the test: the predicate's conditional is the example itself.
+const sendRetry: Amqp1Dot0SendRetryOptions = {
+  shouldRetry: (error: Amqp1Dot0SendError): boolean =>
+    error.reason !== 'rejected' && error.reason !== 'undeliverable',
+};
 
 describe('README examples', () => {
   it('should accept the connection examples', () => {
@@ -77,5 +87,35 @@ describe('README examples', () => {
     };
 
     expectTypeOf(options).toEqualTypeOf<Amqp1Dot0TransportProviderOptions>();
+  });
+
+  it('should accept the retry examples', () => {
+    const connectionOptions: Amqp1Dot0ConnectionOptions = {
+      host: 'localhost',
+      port: 5672,
+    };
+
+    const errorMessages: string[] = [];
+
+    const options: Amqp1Dot0TransportProviderOptions = {
+      connections: [{ connectionOptions, identifier: 'broker' }],
+      onSendFailure: ({ error, message }: Amqp1Dot0SendFailure): void => {
+        errorMessages.push(
+          `Gave up ${message.constructor.name} after ${error.attempts.toString()} attempts: ${error.reason}`,
+        );
+      },
+      sendRetry: {
+        maxAttempts: 10,
+        maxElapsedTime: 60_000,
+        maxPendingRetries: 10_000,
+      },
+      sendTimeout: 5000,
+    };
+
+    const closeOptions: Amqp1Dot0CloseOptions = { drainTimeout: 10_000 };
+
+    expectTypeOf(options).toEqualTypeOf<Amqp1Dot0TransportProviderOptions>();
+    expectTypeOf(sendRetry).toEqualTypeOf<Amqp1Dot0SendRetryOptions>();
+    expectTypeOf(closeOptions).toEqualTypeOf<Amqp1Dot0CloseOptions>();
   });
 });
