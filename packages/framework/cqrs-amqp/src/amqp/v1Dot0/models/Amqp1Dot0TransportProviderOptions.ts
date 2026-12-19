@@ -11,15 +11,7 @@ export interface Amqp1Dot0TransportProviderOptions {
   handlerErrorOutcome?: Amqp1Dot0HandlerErrorOutcome;
   listenersEnabled?: boolean;
   logger?: boolean | Logger;
-  /**
-   * Called once for every message the transport gives up, whichever bus sent
-   * it, after the last attempt and before the send rejects. Errors it throws
-   * are logged.
-   */
   onSendFailure?: (failure: Amqp1Dot0SendFailure) => void | Promise<void>;
-  /**
-   * Retries failed sends. Sends are attempted once by default.
-   */
   sendRetry?: Amqp1Dot0SendRetryOptions;
   /**
    * Maximum time, in milliseconds, a send attempt waits for its sender, for

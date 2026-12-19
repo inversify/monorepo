@@ -1313,7 +1313,6 @@ describe(Amqp1Dot0TransportProvider, () => {
 
       peer.setIncomingOutcome('orders.shipped', 'accept');
 
-      // The retry is still waiting: close() drains it before closing.
       await producer.transport.close({ drainTimeout: 5_000 });
     });
 

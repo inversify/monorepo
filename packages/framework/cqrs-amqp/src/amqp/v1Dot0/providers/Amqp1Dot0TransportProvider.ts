@@ -60,9 +60,10 @@ const DEFAULT_RETRY_BACKOFF_FACTOR: number = 2;
 const DEFAULT_RETRY_MAX_ATTEMPTS: number = 10;
 const DEFAULT_RETRY_MAX_PENDING: number = 10_000;
 
-// Failures reported by a peer outcome: the peer settled the message without
-// accepting it, so it is not in doubt.
-const SETTLED_FAILURE_REASONS: ReadonlySet<Amqp1Dot0SendFailureReason> =
+const RETRY_TIME_BUDGET_EXHAUSTED_NOTE: string =
+  'the retry time budget is exhausted';
+
+const PEER_SETTLED_FAILURE_REASONS: ReadonlySet<Amqp1Dot0SendFailureReason> =
   new Set<Amqp1Dot0SendFailureReason>([
     'modified',
     'rejected',
@@ -163,7 +164,6 @@ interface SenderEntry {
   readonly sender: Sender;
 }
 
-// Errors built from a peer outcome other than accepted, by failure reason.
 const outcomeFailureReasons: WeakMap<Error, Amqp1Dot0SendFailureReason> =
   new WeakMap();
 
@@ -189,7 +189,6 @@ function buildDefaultRetryDelay(attempt: number): number {
   );
 }
 
-// Retries only what the peer certainly did not accept.
 function isRetryableByDefault(error: Amqp1Dot0SendError): boolean {
   if (error.inDoubt) {
     return false;
@@ -273,6 +272,7 @@ function readOutgoingDelivery(delivery: Delivery): RheaOutgoingDelivery {
 export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0TransportParams> {
   #activeSendCount: number;
   readonly #closeController: AbortController;
+  readonly #idleSendWaiters: Set<() => void>;
   #closePromise: Promise<void> | undefined;
   readonly #connectionEntries: Map<string | symbol, ConnectionEntry>;
   #container: Container | undefined;
@@ -285,7 +285,6 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
   readonly #outboundRoutes: OutboundRoute[];
   #pendingRetryCount: number;
   #resolveDispatchReady: () => void;
-  #resolveDrained: (() => void) | undefined;
   readonly #rheaContainer: RheaContainer;
   readonly #sendRetryPolicy: SendRetryPolicy;
   readonly #sendTimeout: number | undefined;
@@ -295,6 +294,7 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
   constructor(options: Amqp1Dot0TransportProviderOptions) {
     this.#activeSendCount = 0;
     this.#closeController = new AbortController();
+    this.#idleSendWaiters = new Set();
     this.#closePromise = undefined;
     this.#connectionEntries = this.#buildConnectionEntries(options);
     this.#sendRetryPolicy = this.#buildSendRetryPolicy(options);
@@ -309,17 +309,11 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
     this.#onSendFailure = options.onSendFailure;
     this.#outboundRoutes = [];
     this.#pendingRetryCount = 0;
-    this.#resolveDrained = undefined;
     this.#rheaContainer = this.#buildRheaContainer();
     this.#serializer = options.serializer ?? new Amqp1Dot0JsonSerializer();
     this.#state = 'idle';
   }
 
-  /**
-   * Closes the transport. With a `drainTimeout`, sends in progress, retries
-   * included, get up to that many milliseconds to finish first. Calling it
-   * again waits for the same shutdown, whatever its options.
-   */
   public async close(options?: Amqp1Dot0CloseOptions): Promise<void> {
     if (this.#closePromise === undefined) {
       const drainTimeout: number = this.#buildDrainTimeout(options);
@@ -415,14 +409,16 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
     params: Amqp1Dot0TransportParams,
   ): Promise<void> {
     if (this.#state === 'closed') {
-      return this.#giveUp(
-        message,
-        new Amqp1Dot0SendError(this.#buildClosedError().message, {
-          attempts: 0,
-          inDoubt: false,
-          params,
-          reason: 'closed',
-        }),
+      return this.#trackSend(async (): Promise<void> =>
+        this.#giveUp(
+          message,
+          new Amqp1Dot0SendError(this.#buildClosedError().message, {
+            attempts: 0,
+            inDoubt: false,
+            params,
+            reason: 'closed',
+          }),
+        ),
       );
     }
 
@@ -441,23 +437,13 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
     const serializer: Amqp1Dot0Serializer =
       entry.config.serializers?.get(params.address) ?? this.#serializer;
 
-    // Serialized once, so every attempt sends the same message, message id
-    // included.
     const rheaMessage: RheaSendableMessage = buildRheaMessage(
       serializer.serialize(message),
     );
 
-    ++this.#activeSendCount;
-
-    try {
-      await this.#sendWithRetries(entry, message, params, rheaMessage);
-    } finally {
-      --this.#activeSendCount;
-
-      if (this.#activeSendCount === 0) {
-        this.#resolveDrained?.();
-      }
-    }
+    await this.#trackSend(async (): Promise<void> =>
+      this.#sendWithRetries(entry, message, params, rheaMessage),
+    );
   }
 
   async #attemptSend(
@@ -504,7 +490,8 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
 
       return {
         cause: error instanceof Error ? error : new Error(describeError(error)),
-        inDoubt: attempt.transferred && !SETTLED_FAILURE_REASONS.has(reason),
+        inDoubt:
+          attempt.transferred && !PEER_SETTLED_FAILURE_REASONS.has(reason),
         reason,
       };
     } finally {
@@ -671,10 +658,10 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
     if (drainTimeout > 0 && this.#state === 'initialized') {
       this.#state = 'draining';
 
-      await this.#drain(drainTimeout);
+      await this.#waitForIdleSends(drainTimeout);
     }
 
-    await this.#teardown();
+    await Promise.all([this.#teardown(), this.#waitForIdleSends(undefined)]);
   }
 
   #decideRetry(
@@ -684,12 +671,10 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
   ): RetryDecision {
     const policy: SendRetryPolicy = this.#sendRetryPolicy;
 
-    // A closed transport or a connection down for good never recovers.
     if (
       error.attempts >= policy.maxAttempts ||
       error.reason === 'closed' ||
-      this.#closeController.signal.aborted ||
-      entry.downController.signal.aborted
+      this.#isUnrecoverable(entry)
     ) {
       return { kind: 'give-up', note: undefined };
     }
@@ -720,11 +705,8 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
 
     const retryDelay: number = Math.min(delay, MAX_TIMER_DELAY_MS);
 
-    if (
-      policy.maxElapsedTime !== undefined &&
-      performance.now() - startedAt + retryDelay > policy.maxElapsedTime
-    ) {
-      return { kind: 'give-up', note: 'the retry time budget is exhausted' };
+    if (this.#isRetryTimeBudgetExceeded(startedAt, retryDelay)) {
+      return { kind: 'give-up', note: RETRY_TIME_BUDGET_EXHAUSTED_NOTE };
     }
 
     if (this.#pendingRetryCount >= policy.maxPendingRetries) {
@@ -737,21 +719,49 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
     return { delay: retryDelay, kind: 'retry' };
   }
 
-  async #drain(drainTimeout: number): Promise<void> {
+  #isUnrecoverable(entry: ConnectionEntry): boolean {
+    return (
+      this.#closeController.signal.aborted ||
+      entry.downController.signal.aborted
+    );
+  }
+
+  async #trackSend(run: () => Promise<void>): Promise<void> {
+    ++this.#activeSendCount;
+
+    try {
+      await run();
+    } finally {
+      --this.#activeSendCount;
+
+      if (this.#activeSendCount === 0) {
+        for (const resolve of this.#idleSendWaiters) {
+          resolve();
+        }
+      }
+    }
+  }
+
+  async #waitForIdleSends(timeout: number | undefined): Promise<void> {
     if (this.#activeSendCount === 0) {
       return;
     }
 
-    let timeout: ReturnType<typeof setTimeout> | undefined;
+    let resolveIdle: () => void = (): void => {};
+    let timer: ReturnType<typeof setTimeout> | undefined;
 
     try {
       await new Promise<void>((resolve: () => void): void => {
-        this.#resolveDrained = resolve;
-        timeout = setTimeout(resolve, drainTimeout);
+        resolveIdle = resolve;
+        this.#idleSendWaiters.add(resolve);
+
+        if (timeout !== undefined) {
+          timer = setTimeout(resolve, timeout);
+        }
       });
     } finally {
-      clearTimeout(timeout);
-      this.#resolveDrained = undefined;
+      clearTimeout(timer);
+      this.#idleSendWaiters.delete(resolveIdle);
     }
   }
 
@@ -776,6 +786,7 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
     rheaMessage: RheaSendableMessage,
   ): Promise<void> {
     const startedAt: number = performance.now();
+    let anyAttemptInDoubt: boolean = false;
 
     for (let attempts: number = 1; ; ++attempts) {
       const failure: AttemptFailure | undefined = await this.#attemptSend(
@@ -788,6 +799,8 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
         return;
       }
 
+      anyAttemptInDoubt ||= failure.inDoubt;
+
       const buildError = (
         note: string | undefined,
         reason: Amqp1Dot0SendFailureReason = failure.reason,
@@ -798,7 +811,7 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
           {
             attempts,
             cause: failure.cause,
-            inDoubt: failure.inDoubt,
+            inDoubt: anyAttemptInDoubt,
             params,
             reason,
           },
@@ -814,8 +827,6 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
         return this.#giveUp(message, buildError(decision.note));
       }
 
-      // Aborted when the transport closes or the connection is down for
-      // good. Neither recovers, so the retry is not attempted.
       if (!(await this.#waitForRetry(decision.delay, entry.signal))) {
         return this.#giveUp(
           message,
@@ -832,12 +843,27 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
               ),
         );
       }
+
+      if (this.#isRetryTimeBudgetExceeded(startedAt, 0)) {
+        return this.#giveUp(
+          message,
+          buildError(RETRY_TIME_BUDGET_EXHAUSTED_NOTE),
+        );
+      }
     }
   }
 
+  #isRetryTimeBudgetExceeded(startedAt: number, delay: number): boolean {
+    const maxElapsedTime: number | undefined =
+      this.#sendRetryPolicy.maxElapsedTime;
+
+    return (
+      maxElapsedTime !== undefined &&
+      performance.now() - startedAt + delay > maxElapsedTime
+    );
+  }
+
   async #waitForRetry(delay: number, signal: AbortSignal): Promise<boolean> {
-    // A retry policy callback may have closed the transport already, and an
-    // aborted signal never fires its abort event again.
     if (signal.aborted) {
       return false;
     }
@@ -1164,8 +1190,6 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
   ): Promise<void> {
     await this.#dispatchReady;
 
-    // Messages arriving while sends drain are left unsettled, so the peer
-    // redelivers them.
     if (!this.#acceptsMessages()) {
       return;
     }
@@ -1362,8 +1386,6 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
         (): void => {
           --inFlight;
 
-          // Once draining, messages are no longer handled, so no more are
-          // requested from the peer.
           if (this.#acceptsMessages() && receiver.is_open()) {
             receiver.add_credit(1);
           }
@@ -1992,7 +2014,6 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
       throw getAbortReason(sendSignal);
     }
 
-    // Set first: from here on, the peer may receive the message.
     attempt.transferred = true;
 
     const delivery: Delivery = senderEntry.sender.send(message);

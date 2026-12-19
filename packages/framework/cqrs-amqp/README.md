@@ -276,7 +276,7 @@ A failed send rejects with an `Amqp1Dot0SendError`. The error's `cause` is the u
 | Property | Description |
 | --- | --- |
 | `reason` | Why the last attempt failed: `'closed'`, `'disconnected'`, `'modified'`, `'rejected'`, `'released'`, `'timeout'`, `'undeliverable'` (modified with `undeliverable-here`), or `'unknown'` (settled without a recognized outcome). |
-| `inDoubt` | `true` when the message was handed to the link and no outcome arrived, so the peer may have it. `false` when the peer certainly did not accept it. |
+| `inDoubt` | `true` when any attempt handed the message to the link and no outcome arrived, so the peer may have it, even if a later attempt was rejected. `false` when no attempt can have been accepted. |
 | `attempts` | Attempts made. `0` when the transport was already closed. |
 | `params` | The `address` and `connectionIdentifier` of the send. |
 
@@ -312,7 +312,7 @@ const amqpTransport: Amqp1Dot0TransportProvider =
 | `maxPendingRetries` | `10000` | Sends waiting between two attempts at the same time. A failed send beyond it is given up instead of waiting. First attempts waiting for a sender or for credit don't count. |
 | `shouldRetry` | See below | Decides whether a failed attempt is retried. |
 
-By default only failures the peer certainly did not accept are retried: `released` and `modified` outcomes, and `disconnected` or `timeout` failures that are not `inDoubt`, such as a link that could not attach or credit that never arrived. Rejections are not retried, and neither are in-doubt failures, because sending those again can produce duplicates. Without `sendTimeout`, a send waits through a reconnection instead of failing, so set one to bound each attempt. `maxPendingRetries` doesn't bound those waits: during an outage `eventBus.send()` keeps starting sends, and only `sendTimeout` limits how long each one, and the message it holds, is kept.
+By default only failures the peer certainly did not accept are retried: `released` outcomes, `modified` outcomes without `undeliverable-here` (those are reported as `'undeliverable'` and not retried), and `disconnected` or `timeout` failures that are not `inDoubt`, such as a link that could not attach or credit that never arrived. Rejections are not retried, and neither are in-doubt failures, because sending those again can produce duplicates. Without `sendTimeout`, a send waits through a reconnection instead of failing, so set one to bound each attempt. `maxPendingRetries` doesn't bound those waits: during an outage `eventBus.send()` keeps starting sends, and only `sendTimeout` limits how long each one, and the message it holds, is kept.
 
 To retry in-doubt failures too, accept duplicates explicitly and let consumers drop them. The message is serialized once, so a `messageId` set by your serializer is the same on every attempt:
 
@@ -327,7 +327,7 @@ A transport that is closed, or a connection that is down for good, never recover
 
 ### Failed sends
 
-`onSendFailure` is called once for every message the transport gives up, from either bus, with the message and the `Amqp1Dot0SendError`, before the send rejects. Use it to store messages you can't afford to lose, or to alert. Errors it throws are logged.
+`onSendFailure` is called once for every message the transport gives up, from either bus, with the message and the `Amqp1Dot0SendError`, before the send rejects. Use it to store messages you can't afford to lose, or to alert. Errors it throws are logged. `close()` waits for the calls in progress before it resolves, so a message stored there is safe once `close()` returns; don't await `close()` from the callback.
 
 Retries make delivery more likely, not guaranteed. A message is lost when the transport gives it up, or when it is still pending as the process stops, unless the callback keeps it. Duplicates are possible too: a retried in-doubt failure may reach the peer twice, and consumers get redeliveries as described in [delivery guarantees](#delivery-guarantees). For guaranteed delivery, use a transactional outbox.
 
@@ -372,7 +372,7 @@ Messages are delivered at least once. A process crash or a lost connection betwe
 - **Failed startup**: if `provide()` rejects, the transport closes its connections and can't be initialized again. Build new `Amqp1Dot0TransportProvider` and `CqrsProvider` instances to retry.
 - **One CQRS provider**: a transport provider instance can only be initialized once, so pass each instance to a single `CqrsProvider`.
 - **Shutdown**: `close()` rejects pending sends, detaches receivers and senders, and closes the connections, including the ones waiting to reconnect, which stay closed. Messages being handled at that point, or arriving once `close()` started, stay unsettled and are redelivered by the broker; handlers don't run for the latter. Calling `close()` again waits for the same shutdown.
-- **Draining**: `close({ drainTimeout })` first waits up to `drainTimeout` milliseconds for sends in progress, retries included, so a deploy during a short broker outage doesn't drop messages waiting for a retry. Sends made while draining, such as events published by handlers still running, are accepted and waited for too. Once the timeout elapses, whatever is still pending is given up with reason `'closed'`. `drainTimeout` defaults to `0`.
+- **Draining**: `close({ drainTimeout })` first waits up to `drainTimeout` milliseconds for sends in progress, retries included, so a deploy during a short broker outage doesn't drop messages waiting for a retry. Sends made while draining, such as events published by handlers still running, are accepted and waited for too. Once the timeout elapses, whatever is still pending is given up with reason `'closed'`. `drainTimeout` defaults to `0`. With or without a drain, `close()` resolves only after the `onSendFailure` calls of the sends it gave up have finished, so a callback that never settles keeps `close()` pending.
 - **Closing during startup**: calling `close()` while `provide()` is running makes `provide()` reject.
 
 ```ts

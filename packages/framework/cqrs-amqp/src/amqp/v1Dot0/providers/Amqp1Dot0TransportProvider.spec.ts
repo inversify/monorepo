@@ -186,6 +186,10 @@ async function waitUntil(predicate: () => boolean): Promise<void> {
   });
 }
 
+function blockEventLoop(milliseconds: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
+}
+
 async function flushMicrotasks(): Promise<void> {
   for (let i: number = 0; i < 100; ++i) {
     await Promise.resolve();
@@ -4021,6 +4025,100 @@ describe(Amqp1Dot0TransportProvider, () => {
         });
       });
 
+      describe('when called, and the retry timer fires past maxElapsedTime', () => {
+        let providerSetup: ProviderSetup;
+        let result: unknown;
+        let sender: FakeRheaLink;
+
+        beforeAll(async () => {
+          providerSetup = await initializeSender({
+            sendRetry: { backoff: (): number => 10, maxElapsedTime: 500 },
+            serializer: serializerMock,
+          });
+
+          const sendResult: Promise<unknown> = captureError(async () =>
+            providerSetup.provider.send(commandFixture, paramsFixture),
+          );
+
+          sender = await waitForSentMessages(providerSetup, 1);
+          sender.settle(sentAt(sender, 0), 'released');
+          await flushMicrotasks();
+
+          blockEventLoop(600);
+
+          result = await sendResult;
+        });
+
+        afterAll(async () => {
+          await providerSetup.provider.close();
+
+          vitest.clearAllMocks();
+        });
+
+        it('should not start another attempt', () => {
+          expect(sender.sent).toHaveLength(1);
+        });
+
+        it('should throw an Amqp1Dot0SendError', () => {
+          expect((result as Amqp1Dot0SendError).message).toBe(
+            'AMQP 1.0 peer released the message sent to address "orders.create" on connection "primary" (gave up after 1 attempt: the retry time budget is exhausted)',
+          );
+        });
+      });
+
+      describe('when called, and an in doubt attempt is followed by a rejection', () => {
+        let providerSetup: ProviderSetup;
+        let result: unknown;
+
+        beforeAll(async () => {
+          providerSetup = await initializeSender({
+            sendRetry: {
+              backoff: (): number => 0,
+              shouldRetry: (error: Amqp1Dot0SendError): boolean =>
+                error.reason === 'timeout',
+            },
+            sendTimeout: 200,
+            serializer: serializerMock,
+          });
+
+          const sendResult: Promise<unknown> = captureError(async () =>
+            providerSetup.provider.send(commandFixture, paramsFixture),
+          );
+
+          const sender: FakeRheaLink = await waitForSentMessages(
+            providerSetup,
+            2,
+          );
+
+          sender.settle(sentAt(sender, 1), 'rejected');
+
+          result = await sendResult;
+        });
+
+        afterAll(async () => {
+          await providerSetup.provider.close();
+
+          vitest.clearAllMocks();
+        });
+
+        it('should keep the send in doubt', () => {
+          expect(result).toStrictEqual(
+            new Amqp1Dot0SendError(
+              'AMQP 1.0 peer rejected the message sent to address "orders.create" on connection "primary" (gave up after 2 attempts)',
+              {
+                attempts: 2,
+                cause: new Error(
+                  'AMQP 1.0 peer rejected the message sent to address "orders.create" on connection "primary"',
+                ),
+                inDoubt: true,
+                params: paramsFixture,
+                reason: 'rejected',
+              },
+            ),
+          );
+        });
+      });
+
       describe('when called, and the next retry would exceed maxElapsedTime', () => {
         let providerSetup: ProviderSetup;
         let result: unknown;
@@ -4667,7 +4765,7 @@ describe(Amqp1Dot0TransportProvider, () => {
     describe('having an initialized provider with a send waiting for a retry', () => {
       async function setUpRetryingSend(
         backoff: number,
-        onSendFailure?: (failure: Amqp1Dot0SendFailure) => void,
+        onSendFailure?: (failure: Amqp1Dot0SendFailure) => void | Promise<void>,
       ): Promise<{
         handlerMock: Mocked<Amqp1Dot0MessageHandler>;
         providerSetup: ProviderSetup;
@@ -4807,6 +4905,55 @@ describe(Amqp1Dot0TransportProvider, () => {
 
         it('should not grant credit while draining', () => {
           expect(receiver.add_credit).not.toHaveBeenCalled();
+        });
+      });
+
+      describe('when called with a drainTimeout, and onSendFailure stores the given up send', () => {
+        let closedBeforeStored: boolean;
+        let onSendFailureMock: Mock<
+          (failure: Amqp1Dot0SendFailure) => Promise<void>
+        >;
+
+        beforeAll(async () => {
+          let store: () => void = (): void => {};
+
+          onSendFailureMock = vitest.fn(
+            async (): Promise<void> =>
+              new Promise<void>((resolve: () => void): void => {
+                store = resolve;
+              }),
+          );
+
+          const setup: Awaited<ReturnType<typeof setUpRetryingSend>> =
+            await setUpRetryingSend(60_000, onSendFailureMock);
+
+          let closed: boolean = false;
+
+          const closePromise: Promise<void> = setup.providerSetup.provider
+            .close({ drainTimeout: 20 })
+            .then((): void => {
+              closed = true;
+            });
+
+          await waitUntil(
+            (): boolean => onSendFailureMock.mock.calls.length === 1,
+          );
+          await flushImmediates();
+
+          closedBeforeStored = closed;
+
+          store();
+
+          await closePromise;
+          await setup.sendResult;
+        });
+
+        afterAll(() => {
+          vitest.clearAllMocks();
+        });
+
+        it('should wait for onSendFailure() before resolving', () => {
+          expect(closedBeforeStored).toBe(false);
         });
       });
 

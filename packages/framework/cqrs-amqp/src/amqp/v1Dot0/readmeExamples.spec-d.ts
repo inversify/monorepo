@@ -12,7 +12,6 @@ import {
   type Amqp1Dot0TransportProviderOptions,
 } from './index.js';
 
-// Outside the test: the predicate's conditional is the example itself.
 const sendRetry: Amqp1Dot0SendRetryOptions = {
   shouldRetry: (error: Amqp1Dot0SendError): boolean =>
     error.reason !== 'rejected' && error.reason !== 'undeliverable',
