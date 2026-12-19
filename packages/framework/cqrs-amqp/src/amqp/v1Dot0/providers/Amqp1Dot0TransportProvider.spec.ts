@@ -4957,6 +4957,62 @@ describe(Amqp1Dot0TransportProvider, () => {
         });
       });
 
+      describe('when called, and a send to the closed transport is given up while waiting for onSendFailure()', () => {
+        let result: unknown;
+
+        beforeAll(async () => {
+          let store: () => void = (): void => {};
+
+          const onSendFailureMock: Mock<
+            (failure: Amqp1Dot0SendFailure) => Promise<void>
+          > = vitest
+            .fn<(failure: Amqp1Dot0SendFailure) => Promise<void>>()
+            .mockImplementationOnce(
+              async (): Promise<void> =>
+                new Promise<void>((resolve: () => void): void => {
+                  store = resolve;
+                }),
+            )
+            .mockImplementation(
+              async (): Promise<void> => new Promise<void>((): void => {}),
+            );
+
+          const setup: Awaited<ReturnType<typeof setUpRetryingSend>> =
+            await setUpRetryingSend(60_000, onSendFailureMock);
+
+          const closePromise: Promise<void> =
+            setup.providerSetup.provider.close();
+
+          await waitUntil(
+            (): boolean => onSendFailureMock.mock.calls.length === 1,
+          );
+
+          void captureError(async () =>
+            setup.providerSetup.provider.send(new CreateOrder('order-2'), {
+              address: 'orders.create',
+              connectionIdentifier: 'primary',
+            }),
+          );
+
+          await waitUntil(
+            (): boolean => onSendFailureMock.mock.calls.length === 2,
+          );
+
+          store();
+
+          result = await closePromise;
+          await setup.sendResult;
+        });
+
+        afterAll(() => {
+          vitest.clearAllMocks();
+        });
+
+        it('should resolve without waiting for the later onSendFailure() call', () => {
+          expect(result).toBeUndefined();
+        });
+      });
+
       describe('when called with a drainTimeout, and the retry is not due in time', () => {
         let onSendFailureMock: Mock<(failure: Amqp1Dot0SendFailure) => void>;
         let sendResult: unknown;

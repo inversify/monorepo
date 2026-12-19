@@ -409,16 +409,14 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
     params: Amqp1Dot0TransportParams,
   ): Promise<void> {
     if (this.#state === 'closed') {
-      return this.#trackSend(async (): Promise<void> =>
-        this.#giveUp(
-          message,
-          new Amqp1Dot0SendError(this.#buildClosedError().message, {
-            attempts: 0,
-            inDoubt: false,
-            params,
-            reason: 'closed',
-          }),
-        ),
+      return this.#giveUp(
+        message,
+        new Amqp1Dot0SendError(this.#buildClosedError().message, {
+          attempts: 0,
+          inDoubt: false,
+          params,
+          reason: 'closed',
+        }),
       );
     }
 
