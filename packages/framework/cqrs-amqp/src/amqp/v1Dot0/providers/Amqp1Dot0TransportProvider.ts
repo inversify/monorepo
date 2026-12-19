@@ -534,6 +534,10 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
     return 'disconnected';
   }
 
+  #acceptsMessages(): boolean {
+    return this.#state !== 'closed' && this.#state !== 'draining';
+  }
+
   #attachConnectionListeners(
     entry: ConnectionEntry,
     connection: Connection,
@@ -810,21 +814,33 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
         return this.#giveUp(message, buildError(decision.note));
       }
 
-      if (!(await this.#waitForRetry(decision.delay))) {
+      // Aborted when the transport closes or the connection is down for
+      // good. Neither recovers, so the retry is not attempted.
+      if (!(await this.#waitForRetry(decision.delay, entry.signal))) {
         return this.#giveUp(
           message,
-          buildError(
-            'closed while waiting for a retry',
-            'closed',
-            this.#buildClosedError(),
-          ),
+          this.#closeController.signal.aborted
+            ? buildError(
+                'closed while waiting for a retry',
+                'closed',
+                this.#buildClosedError(),
+              )
+            : buildError(
+                'the connection went down while waiting for a retry',
+                'disconnected',
+                getAbortReason(entry.signal),
+              ),
         );
       }
     }
   }
 
-  async #waitForRetry(delay: number): Promise<boolean> {
-    const signal: AbortSignal = this.#closeController.signal;
+  async #waitForRetry(delay: number, signal: AbortSignal): Promise<boolean> {
+    // A retry policy callback may have closed the transport already, and an
+    // aborted signal never fires its abort event again.
+    if (signal.aborted) {
+      return false;
+    }
 
     ++this.#pendingRetryCount;
 
@@ -1150,7 +1166,7 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
 
     // Messages arriving while sends drain are left unsettled, so the peer
     // redelivers them.
-    if (this.#state === 'closed' || this.#state === 'draining') {
+    if (!this.#acceptsMessages()) {
       return;
     }
 
@@ -1334,7 +1350,7 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
     // rhea resets the link credit on reconnection and emits receiver_open
     // again once the link is attached back.
     receiver.on('receiver_open', (): void => {
-      if (this.#state !== 'closed' && !isNullTerminus(receiver.source)) {
+      if (this.#acceptsMessages() && !isNullTerminus(receiver.source)) {
         receiver.add_credit(creditWindow - inFlight);
       }
     });
@@ -1346,7 +1362,9 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
         (): void => {
           --inFlight;
 
-          if (receiver.is_open()) {
+          // Once draining, messages are no longer handled, so no more are
+          // requested from the peer.
+          if (this.#acceptsMessages() && receiver.is_open()) {
             receiver.add_credit(1);
           }
         },

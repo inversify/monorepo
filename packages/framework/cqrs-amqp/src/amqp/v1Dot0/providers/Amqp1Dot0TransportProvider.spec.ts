@@ -4198,6 +4198,102 @@ describe(Amqp1Dot0TransportProvider, () => {
         },
       );
 
+      describe('when called, and shouldRetry() closes the transport', () => {
+        let providerSetup: ProviderSetup;
+        let result: unknown;
+
+        beforeAll(async () => {
+          providerSetup = await initializeSender({
+            sendRetry: {
+              backoff: (): number => 60_000,
+              shouldRetry: (): boolean => {
+                void providerSetup.provider.close();
+
+                return true;
+              },
+            },
+            serializer: serializerMock,
+          });
+
+          const sendResult: Promise<unknown> = captureError(async () =>
+            providerSetup.provider.send(commandFixture, paramsFixture),
+          );
+
+          const sender: FakeRheaLink = await waitForSentMessages(
+            providerSetup,
+            1,
+          );
+
+          sender.settle(sentAt(sender, 0), 'released');
+
+          result = await sendResult;
+        });
+
+        afterAll(() => {
+          vitest.clearAllMocks();
+        });
+
+        it('should give up the send without waiting for the backoff', () => {
+          expect((result as Amqp1Dot0SendError).message).toBe(
+            'AMQP 1.0 transport is closed (gave up after 1 attempt: closed while waiting for a retry)',
+          );
+        });
+      });
+
+      describe('when called, and the connection goes down for good while waiting for a retry', () => {
+        let providerSetup: ProviderSetup;
+        let result: unknown;
+        let sender: FakeRheaLink;
+
+        beforeAll(async () => {
+          providerSetup = await initializeSender({
+            sendRetry: { backoff: (): number => 60_000 },
+            serializer: serializerMock,
+          });
+
+          const sendResult: Promise<unknown> = captureError(async () =>
+            providerSetup.provider.send(commandFixture, paramsFixture),
+          );
+
+          sender = await waitForSentMessages(providerSetup, 1);
+          sender.settle(sentAt(sender, 0), 'released');
+          await flushMicrotasks();
+
+          providerSetup.rheaContainer
+            .getConnection('primary')
+            .disconnect(false);
+
+          result = await sendResult;
+        });
+
+        afterAll(async () => {
+          await providerSetup.provider.close();
+
+          vitest.clearAllMocks();
+        });
+
+        it('should not send the message again', () => {
+          expect(sender.sent).toHaveLength(1);
+        });
+
+        it('should give up the send without waiting for the backoff', () => {
+          expect(result).toStrictEqual(
+            new Amqp1Dot0SendError(
+              'AMQP 1.0 connection "primary" is down and will not reconnect (gave up after 1 attempt: the connection went down while waiting for a retry)',
+              {
+                attempts: 1,
+                cause: new Error(
+                  'AMQP 1.0 peer released the message sent to address "orders.create" on connection "primary"',
+                ),
+                inDoubt: false,
+                params: paramsFixture,
+                reason: 'disconnected',
+              },
+            ),
+          );
+        });
+      });
+
       describe('when called, and the connection goes down for good', () => {
         let providerSetup: ProviderSetup;
         let result: unknown;
@@ -4639,6 +4735,7 @@ describe(Amqp1Dot0TransportProvider, () => {
         let delivery: FakeRheaIncomingDelivery;
         let handlerMock: Mocked<Amqp1Dot0MessageHandler>;
         let laterSendResult: unknown;
+        let receiver: FakeRheaLink;
         let sendResult: unknown;
 
         beforeAll(async () => {
@@ -4659,9 +4756,12 @@ describe(Amqp1Dot0TransportProvider, () => {
             }),
           );
 
-          delivery = (connection.receivers[0] as FakeRheaLink).receive({
-            body: 'order-3',
-          });
+          receiver = connection.receivers[0] as FakeRheaLink;
+          receiver.add_credit.mockClear();
+
+          delivery = receiver.receive({ body: 'order-3' });
+
+          receiver.emit('receiver_open', { receiver });
 
           await waitUntil((): boolean => setup.sender.sent.length === 3);
 
@@ -4703,6 +4803,10 @@ describe(Amqp1Dot0TransportProvider, () => {
           expect(handlerMock.deserialize).not.toHaveBeenCalled();
           expect(delivery.accept).not.toHaveBeenCalled();
           expect(delivery.reject).not.toHaveBeenCalled();
+        });
+
+        it('should not grant credit while draining', () => {
+          expect(receiver.add_credit).not.toHaveBeenCalled();
         });
       });
 

@@ -309,10 +309,10 @@ const amqpTransport: Amqp1Dot0TransportProvider =
 | `maxAttempts` | `10` | Attempts, the first one included. |
 | `backoff` | Exponential with full jitter, from 100 milliseconds up to 10 seconds | Delay before the next attempt. It receives the number of attempts made so far. |
 | `maxElapsedTime` | None | Milliseconds since the first attempt after which no attempt starts. A retry that would start later is not scheduled. |
-| `maxPendingRetries` | `10000` | Sends waiting for a retry at the same time. A failed send beyond it is given up instead, so an outage can't grow memory without bound. |
+| `maxPendingRetries` | `10000` | Sends waiting between two attempts at the same time. A failed send beyond it is given up instead of waiting. First attempts waiting for a sender or for credit don't count. |
 | `shouldRetry` | See below | Decides whether a failed attempt is retried. |
 
-By default only failures the peer certainly did not accept are retried: `released` and `modified` outcomes, and `disconnected` or `timeout` failures that are not `inDoubt`, such as a link that could not attach or credit that never arrived. Rejections are not retried, and neither are in-doubt failures, because sending those again can produce duplicates. Without `sendTimeout`, a send waits through a reconnection instead of failing, so set one to bound each attempt.
+By default only failures the peer certainly did not accept are retried: `released` and `modified` outcomes, and `disconnected` or `timeout` failures that are not `inDoubt`, such as a link that could not attach or credit that never arrived. Rejections are not retried, and neither are in-doubt failures, because sending those again can produce duplicates. Without `sendTimeout`, a send waits through a reconnection instead of failing, so set one to bound each attempt. `maxPendingRetries` doesn't bound those waits: during an outage `eventBus.send()` keeps starting sends, and only `sendTimeout` limits how long each one, and the message it holds, is kept.
 
 To retry in-doubt failures too, accept duplicates explicitly and let consumers drop them. The message is serialized once, so a `messageId` set by your serializer is the same on every attempt:
 
@@ -327,7 +327,9 @@ A transport that is closed, or a connection that is down for good, never recover
 
 ### Failed sends
 
-`onSendFailure` is called once for every message the transport gives up, from either bus, with the message and the `Amqp1Dot0SendError`, before the send rejects. Use it to store messages you can't afford to lose, or to alert. Errors it throws are logged. Delivery stays at most once: messages given up, and messages pending when the process stops, are lost unless the callback keeps them. For guaranteed delivery, use a transactional outbox.
+`onSendFailure` is called once for every message the transport gives up, from either bus, with the message and the `Amqp1Dot0SendError`, before the send rejects. Use it to store messages you can't afford to lose, or to alert. Errors it throws are logged.
+
+Retries make delivery more likely, not guaranteed. A message is lost when the transport gives it up, or when it is still pending as the process stops, unless the callback keeps it. Duplicates are possible too: a retried in-doubt failure may reach the peer twice, and consumers get redeliveries as described in [delivery guarantees](#delivery-guarantees). For guaranteed delivery, use a transactional outbox.
 
 ## Failure outcomes
 
@@ -375,7 +377,20 @@ Messages are delivered at least once. A process crash or a lost connection betwe
 
 ```ts
 process.once('SIGTERM', async (): Promise<void> => {
-  await server.close();
+  // A node:http server: stop accepting requests and wait for the ones in
+  // progress, which may still send messages.
+  await new Promise<void>(
+    (resolve: () => void, reject: (error: Error) => void): void => {
+      server.close((error?: Error): void => {
+        if (error === undefined) {
+          resolve();
+        } else {
+          reject(error);
+        }
+      });
+    },
+  );
+
   await amqpTransport.close({ drainTimeout: 10_000 });
 });
 ```
