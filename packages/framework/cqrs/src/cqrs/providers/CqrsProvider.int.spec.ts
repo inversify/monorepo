@@ -156,8 +156,9 @@ class RecordingTransportDeclaration implements TransportDeclaration {
 }
 
 /**
- * Sends to named destinations. Its params are the destination names, so
- * routes reaching the same destination share their params.
+ * Sends to named destinations, and records the handler routes it would
+ * receive from. Its params are the destination names, so routes reaching the
+ * same destination share their params.
  */
 class RecordingTransportProvider implements TransportProvider<string> {
   public readonly handlerConfigs: HandlerConfig[];
@@ -188,10 +189,7 @@ class RecordingTransportProvider implements TransportProvider<string> {
     this.handlerConfigs.push(...configList);
     this.messageRouteConfigs.push(...messageRouteConfigList);
 
-    for (const config of [
-      ...this.handlerConfigs,
-      ...this.messageRouteConfigs,
-    ]) {
+    for (const config of this.messageRouteConfigs) {
       const destination: string = (
         config.transport as RecordingTransportDeclaration
       ).destination;
@@ -248,6 +246,22 @@ class OrderPlaced {
   transports: [ordersDeclaration],
 })
 class OrderPlacedHandler implements CqrsEventHandler<OrderPlaced> {
+  public handle(): void {}
+}
+
+@Event({
+  identifier: 'user.deleted',
+  transports: [new RecordingTransportDeclaration('users.fanout')],
+})
+class UserDeleted {
+  constructor(public readonly id: string) {}
+}
+
+@EventHandler({
+  event: UserDeleted,
+  transports: [new RecordingTransportDeclaration('users.deleted.queue')],
+})
+class UserDeletedHandler implements CqrsEventHandler<UserDeleted> {
   public handle(): void {}
 }
 
@@ -338,6 +352,7 @@ describe(CqrsProvider, () => {
     Reflect.deleteMetadata(eventMetadataReflectKey, UsersCreated);
     Reflect.deleteMetadata(commandMetadataReflectKey, IssueInvoice);
     Reflect.deleteMetadata(eventMetadataReflectKey, OrderPlaced);
+    Reflect.deleteMetadata(eventMetadataReflectKey, UserDeleted);
   });
 
   describe('having transports declared on messages', () => {
@@ -352,7 +367,7 @@ describe(CqrsProvider, () => {
     });
 
     describe('.provide', () => {
-      it('should pass the message routes apart from the handler routes', () => {
+      it('should pass the handler routes to receive from', () => {
         expect(transportProvider.handlerConfigs).toStrictEqual([
           {
             handler: OrderPlacedHandler,
@@ -363,7 +378,19 @@ describe(CqrsProvider, () => {
             serviceIdentifier: undefined,
             transport: ordersDeclaration,
           },
+          {
+            handler: UserDeletedHandler,
+            message: {
+              identifier: 'user.deleted',
+              type: UserDeleted,
+            },
+            serviceIdentifier: undefined,
+            transport: new RecordingTransportDeclaration('users.deleted.queue'),
+          },
         ]);
+      });
+
+      it('should pass the message routes to send through', () => {
         expect(transportProvider.messageRouteConfigs).toStrictEqual([
           {
             message: {
@@ -385,6 +412,13 @@ describe(CqrsProvider, () => {
               type: OrderPlaced,
             },
             transport: ordersDeclaration,
+          },
+          {
+            message: {
+              identifier: 'user.deleted',
+              type: UserDeleted,
+            },
+            transport: new RecordingTransportDeclaration('users.fanout'),
           },
         ]);
       });
@@ -439,6 +473,25 @@ describe(CqrsProvider, () => {
 
         it('should send the event to the destination once', () => {
           expect(transportProvider.sent).toStrictEqual([['orders', event]]);
+        });
+      });
+
+      describe('when called, and the event and its handler declare different destinations', () => {
+        let event: UserDeleted;
+
+        beforeAll(async () => {
+          transportProvider.sent.length = 0;
+          event = new UserDeleted('user-2');
+
+          provider.getEventBus().send(event);
+
+          await waitForEventHandlers();
+        });
+
+        it('should send the event to the event destination only', () => {
+          expect(transportProvider.sent).toStrictEqual([
+            ['users.fanout', event],
+          ]);
         });
       });
     });

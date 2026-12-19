@@ -131,6 +131,24 @@ function buildHandlerConfig(input: {
   };
 }
 
+/**
+ * The lists CqrsProvider passes when no message declares this transport:
+ * each message is sent where its handlers receive it.
+ */
+function routedThroughHandlers(
+  configs: HandlerConfig[],
+): [HandlerConfig[], MessageRouteConfig[]] {
+  return [
+    configs,
+    configs.map(
+      ({ message, transport }: HandlerConfig): MessageRouteConfig => ({
+        message,
+        transport,
+      }),
+    ),
+  ];
+}
+
 function buildMessageRouteConfig(input: {
   address: string;
   connectionIdentifier: string;
@@ -524,17 +542,20 @@ describe(Amqp1Dot0TransportProvider, () => {
           ],
         });
 
-        await providerSetup.provider.initialize(new Container(), [
-          createOrderOnPrimary(),
-          createOrderOnPrimary({ handler: AuditOrderHandler }),
-          createOrderOnPrimary({ connectionIdentifier: 'secondary' }),
-          buildHandlerConfig({
-            address: 'orders.cancel',
-            connectionIdentifier: 'primary',
-            handler: CancelOrderHandler,
-            messageType: CancelOrder,
-          }),
-        ]);
+        await providerSetup.provider.initialize(
+          new Container(),
+          ...routedThroughHandlers([
+            createOrderOnPrimary(),
+            createOrderOnPrimary({ handler: AuditOrderHandler }),
+            createOrderOnPrimary({ connectionIdentifier: 'secondary' }),
+            buildHandlerConfig({
+              address: 'orders.cancel',
+              connectionIdentifier: 'primary',
+              handler: CancelOrderHandler,
+              messageType: CancelOrder,
+            }),
+          ]),
+        );
       });
 
       afterAll(async () => {
@@ -589,15 +610,18 @@ describe(Amqp1Dot0TransportProvider, () => {
           connections: [buildConnectionConfig('primary')],
         });
 
-        await providerSetup.provider.initialize(new Container(), [
-          createOrderOnPrimary(),
-          buildHandlerConfig({
-            address: 'orders.create',
-            connectionIdentifier: 'primary',
-            handler: CancelOrderHandler,
-            messageType: CancelOrder,
-          }),
-        ]);
+        await providerSetup.provider.initialize(
+          new Container(),
+          ...routedThroughHandlers([
+            createOrderOnPrimary(),
+            buildHandlerConfig({
+              address: 'orders.create',
+              connectionIdentifier: 'primary',
+              handler: CancelOrderHandler,
+              messageType: CancelOrder,
+            }),
+          ]),
+        );
       });
 
       afterAll(async () => {
@@ -808,6 +832,117 @@ describe(Amqp1Dot0TransportProvider, () => {
       });
     });
 
+    describe('having listeners on one connection, a handler route there and a message route on another', () => {
+      describe('when called', () => {
+        let providerSetup: ProviderSetup;
+
+        beforeAll(async () => {
+          providerSetup = buildProvider({
+            connections: [
+              buildConnectionConfig('primary'),
+              buildConnectionConfig('secondary', {
+                listenersEnabled: true,
+              }),
+            ],
+          });
+
+          await providerSetup.provider.initialize(
+            new Container(),
+            [
+              createOrderOnPrimary({
+                address: 'orders.create.queue',
+                connectionIdentifier: 'secondary',
+              }),
+            ],
+            [
+              buildMessageRouteConfig({
+                address: 'orders.create.fanout',
+                connectionIdentifier: 'primary',
+                messageType: CreateOrder,
+              }),
+            ],
+          );
+        });
+
+        afterAll(async () => {
+          await providerSetup.provider.close();
+
+          vitest.clearAllMocks();
+        });
+
+        it('should connect both connections', () => {
+          expect(providerSetup.rheaContainer.connect).toHaveBeenCalledTimes(2);
+        });
+
+        it('should receive from the handler route only', () => {
+          expect(
+            providerSetup.rheaContainer.getConnection('primary').open_receiver,
+          ).not.toHaveBeenCalled();
+          expect(
+            providerSetup.rheaContainer.getConnection('secondary')
+              .open_receiver,
+          ).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({
+              source: expect.objectContaining({
+                address: 'orders.create.queue',
+              }),
+            }),
+          );
+        });
+
+        it('should send through the message route only', () => {
+          const expected: TransportProviderConfig<Amqp1Dot0TransportParams>[] =
+            [
+              {
+                params: {
+                  address: 'orders.create.fanout',
+                  connectionIdentifier: 'primary',
+                },
+                type: CreateOrder,
+              },
+            ];
+
+          expect(
+            Array.from(providerSetup.provider.getConfigList()),
+          ).toStrictEqual(expected);
+        });
+      });
+    });
+
+    describe('having a handler route without listeners and no message route', () => {
+      describe('when called', () => {
+        let providerSetup: ProviderSetup;
+
+        beforeAll(async () => {
+          providerSetup = buildProvider({
+            connections: [buildConnectionConfig('primary')],
+          });
+
+          await providerSetup.provider.initialize(
+            new Container(),
+            [createOrderOnPrimary()],
+            [],
+          );
+        });
+
+        afterAll(async () => {
+          await providerSetup.provider.close();
+
+          vitest.clearAllMocks();
+        });
+
+        it('should not connect', () => {
+          expect(providerSetup.rheaContainer.connect).not.toHaveBeenCalled();
+        });
+
+        it('should not send through the handler route', () => {
+          expect(
+            Array.from(providerSetup.provider.getConfigList()),
+          ).toStrictEqual([]);
+        });
+      });
+    });
+
     describe('having a declaration of another transport', () => {
       let configFixture: HandlerConfig;
 
@@ -829,7 +964,10 @@ describe(Amqp1Dot0TransportProvider, () => {
           });
 
           result = await captureError(async () =>
-            providerSetup.provider.initialize(new Container(), [configFixture]),
+            providerSetup.provider.initialize(
+              new Container(),
+              ...routedThroughHandlers([configFixture]),
+            ),
           );
 
           sendResult = await captureError(async () =>
@@ -873,9 +1011,12 @@ describe(Amqp1Dot0TransportProvider, () => {
           });
 
           result = await captureError(async () =>
-            provider.initialize(new Container(), [
-              createOrderOnPrimary({ connectionIdentifier: 'missing' }),
-            ]),
+            provider.initialize(
+              new Container(),
+              ...routedThroughHandlers([
+                createOrderOnPrimary({ connectionIdentifier: 'missing' }),
+              ]),
+            ),
           );
         });
 
@@ -911,9 +1052,10 @@ describe(Amqp1Dot0TransportProvider, () => {
             ],
           });
 
-          result = await providerSetup.provider.initialize(new Container(), [
-            createOrderOnPrimary(),
-          ]);
+          result = await providerSetup.provider.initialize(
+            new Container(),
+            ...routedThroughHandlers([createOrderOnPrimary()]),
+          );
         });
 
         afterAll(async () => {
@@ -957,9 +1099,10 @@ describe(Amqp1Dot0TransportProvider, () => {
             connections: [buildConnectionConfig('primary')],
           });
 
-          await providerSetup.provider.initialize(new Container(), [
-            createOrderOnPrimary(),
-          ]);
+          await providerSetup.provider.initialize(
+            new Container(),
+            ...routedThroughHandlers([createOrderOnPrimary()]),
+          );
         });
 
         afterAll(async () => {
@@ -986,10 +1129,16 @@ describe(Amqp1Dot0TransportProvider, () => {
             connections: [buildConnectionConfig('primary')],
           });
 
-          await providerSetup.provider.initialize(new Container(), []);
+          await providerSetup.provider.initialize(
+            new Container(),
+            ...routedThroughHandlers([]),
+          );
 
           result = await captureError(async () =>
-            providerSetup.provider.initialize(new Container(), []),
+            providerSetup.provider.initialize(
+              new Container(),
+              ...routedThroughHandlers([]),
+            ),
           );
         });
 
@@ -1020,7 +1169,7 @@ describe(Amqp1Dot0TransportProvider, () => {
           await provider.close();
 
           result = await captureError(async () =>
-            provider.initialize(new Container(), []),
+            provider.initialize(new Container(), ...routedThroughHandlers([])),
           );
         });
 
@@ -1054,9 +1203,10 @@ describe(Amqp1Dot0TransportProvider, () => {
           );
 
           result = await captureError(async () =>
-            providerSetup.provider.initialize(new Container(), [
-              createOrderOnPrimary(),
-            ]),
+            providerSetup.provider.initialize(
+              new Container(),
+              ...routedThroughHandlers([createOrderOnPrimary()]),
+            ),
           );
 
           sendResult = await captureError(async () =>
@@ -1133,9 +1283,10 @@ describe(Amqp1Dot0TransportProvider, () => {
                 : { listenersEnabled: globalListenersEnabled }),
             });
 
-            await providerSetup.provider.initialize(new Container(), [
-              createOrderOnPrimary(),
-            ]);
+            await providerSetup.provider.initialize(
+              new Container(),
+              ...routedThroughHandlers([createOrderOnPrimary()]),
+            );
           });
 
           afterAll(async () => {
@@ -1171,15 +1322,18 @@ describe(Amqp1Dot0TransportProvider, () => {
             ],
           });
 
-          await providerSetup.provider.initialize(new Container(), [
-            createOrderOnPrimary({ address: 'orders.shared' }),
-            buildHandlerConfig({
-              address: 'orders.shared',
-              connectionIdentifier: 'primary',
-              handler: CancelOrderHandler,
-              messageType: CancelOrder,
-            }),
-          ]);
+          await providerSetup.provider.initialize(
+            new Container(),
+            ...routedThroughHandlers([
+              createOrderOnPrimary({ address: 'orders.shared' }),
+              buildHandlerConfig({
+                address: 'orders.shared',
+                connectionIdentifier: 'primary',
+                handler: CancelOrderHandler,
+                messageType: CancelOrder,
+              }),
+            ]),
+          );
         });
 
         afterAll(async () => {
@@ -1222,9 +1376,10 @@ describe(Amqp1Dot0TransportProvider, () => {
             ],
           });
 
-          await providerSetup.provider.initialize(new Container(), [
-            createOrderOnPrimary(),
-          ]);
+          await providerSetup.provider.initialize(
+            new Container(),
+            ...routedThroughHandlers([createOrderOnPrimary()]),
+          );
         });
 
         afterAll(async () => {
@@ -1260,9 +1415,10 @@ describe(Amqp1Dot0TransportProvider, () => {
           );
 
           result = await captureError(async () =>
-            providerSetup.provider.initialize(new Container(), [
-              createOrderOnPrimary(),
-            ]),
+            providerSetup.provider.initialize(
+              new Container(),
+              ...routedThroughHandlers([createOrderOnPrimary()]),
+            ),
           );
         });
 
@@ -1307,9 +1463,10 @@ describe(Amqp1Dot0TransportProvider, () => {
           };
 
           result = await captureError(async () =>
-            providerSetup.provider.initialize(new Container(), [
-              createOrderOnPrimary(),
-            ]),
+            providerSetup.provider.initialize(
+              new Container(),
+              ...routedThroughHandlers([createOrderOnPrimary()]),
+            ),
           );
 
           await closePromise;
@@ -1356,9 +1513,10 @@ describe(Amqp1Dot0TransportProvider, () => {
           logger: loggerMock,
         });
 
-        await providerSetup.provider.initialize(new Container(), [
-          createOrderOnPrimary(),
-        ]);
+        await providerSetup.provider.initialize(
+          new Container(),
+          ...routedThroughHandlers([createOrderOnPrimary()]),
+        );
       });
 
       afterAll(async () => {
@@ -1450,9 +1608,10 @@ describe(Amqp1Dot0TransportProvider, () => {
             deliveryFixture = link.receive({ body: 'early' });
           };
 
-          await providerSetup.provider.initialize(container, [
-            createOrderOnPrimary(),
-          ]);
+          await providerSetup.provider.initialize(
+            container,
+            ...routedThroughHandlers([createOrderOnPrimary()]),
+          );
 
           await flushMicrotasks();
 
@@ -1503,9 +1662,10 @@ describe(Amqp1Dot0TransportProvider, () => {
         };
 
         result = await captureError(async () =>
-          providerSetup.provider.initialize(new Container(), [
-            createOrderOnPrimary(),
-          ]),
+          providerSetup.provider.initialize(
+            new Container(),
+            ...routedThroughHandlers([createOrderOnPrimary()]),
+          ),
         );
         sendResult = await captureError(async () =>
           providerSetup.provider.send(new CreateOrder('order-1'), {
@@ -1551,9 +1711,10 @@ describe(Amqp1Dot0TransportProvider, () => {
         };
 
         result = await captureError(async () =>
-          providerSetup.provider.initialize(new Container(), [
-            createOrderOnPrimary(),
-          ]),
+          providerSetup.provider.initialize(
+            new Container(),
+            ...routedThroughHandlers([createOrderOnPrimary()]),
+          ),
         );
         sendResult = await captureError(async () =>
           providerSetup.provider.send(new CreateOrder('order-1'), {
@@ -1599,7 +1760,7 @@ describe(Amqp1Dot0TransportProvider, () => {
 
       await providerSetup.provider.initialize(
         input.container,
-        input.configList,
+        ...routedThroughHandlers(input.configList),
       );
 
       await flushImmediates();
@@ -2330,9 +2491,10 @@ describe(Amqp1Dot0TransportProvider, () => {
         ...options,
       });
 
-      await providerSetup.provider.initialize(new Container(), [
-        createOrderOnPrimary(),
-      ]);
+      await providerSetup.provider.initialize(
+        new Container(),
+        ...routedThroughHandlers([createOrderOnPrimary()]),
+      );
 
       return providerSetup;
     }
@@ -4829,10 +4991,13 @@ describe(Amqp1Dot0TransportProvider, () => {
           serializer: providerSerializerMock,
         });
 
-        await providerSetup.provider.initialize(new Container(), [
-          createOrderOnPrimary(),
-          createOrderOnPrimary({ connectionIdentifier: 'secondary' }),
-        ]);
+        await providerSetup.provider.initialize(
+          new Container(),
+          ...routedThroughHandlers([
+            createOrderOnPrimary(),
+            createOrderOnPrimary({ connectionIdentifier: 'secondary' }),
+          ]),
+        );
       });
 
       afterAll(async () => {
@@ -4955,9 +5120,10 @@ describe(Amqp1Dot0TransportProvider, () => {
             serializer: serializerMock,
           });
 
-          await providerSetup.provider.initialize(new Container(), [
-            createOrderOnPrimary(),
-          ]);
+          await providerSetup.provider.initialize(
+            new Container(),
+            ...routedThroughHandlers([createOrderOnPrimary()]),
+          );
 
           const pendingSend: Promise<unknown> = captureError(async () =>
             providerSetup.provider.send(new CreateOrder('order-1'), {
@@ -5042,9 +5208,10 @@ describe(Amqp1Dot0TransportProvider, () => {
           ...(onSendFailure === undefined ? {} : { onSendFailure }),
         });
 
-        await providerSetup.provider.initialize(container, [
-          createOrderOnPrimary(),
-        ]);
+        await providerSetup.provider.initialize(
+          container,
+          ...routedThroughHandlers([createOrderOnPrimary()]),
+        );
         await flushImmediates();
 
         const sendResult: Promise<unknown> = captureError(async () =>
@@ -5322,9 +5489,10 @@ describe(Amqp1Dot0TransportProvider, () => {
             connections: [buildConnectionConfig('primary')],
           });
 
-          await providerSetup.provider.initialize(new Container(), [
-            createOrderOnPrimary(),
-          ]);
+          await providerSetup.provider.initialize(
+            new Container(),
+            ...routedThroughHandlers([createOrderOnPrimary()]),
+          );
 
           result = await captureError(async () =>
             providerSetup.provider.close({ drainTimeout: -1 }),
@@ -5360,9 +5528,10 @@ describe(Amqp1Dot0TransportProvider, () => {
             connections: [buildConnectionConfig('primary')],
           });
 
-          await providerSetup.provider.initialize(new Container(), [
-            createOrderOnPrimary(),
-          ]);
+          await providerSetup.provider.initialize(
+            new Container(),
+            ...routedThroughHandlers([createOrderOnPrimary()]),
+          );
 
           await providerSetup.provider.close({ drainTimeout: 60_000 });
         });
@@ -5388,9 +5557,10 @@ describe(Amqp1Dot0TransportProvider, () => {
             connections: [buildConnectionConfig('primary')],
           });
 
-          await providerSetup.provider.initialize(new Container(), [
-            createOrderOnPrimary(),
-          ]);
+          await providerSetup.provider.initialize(
+            new Container(),
+            ...routedThroughHandlers([createOrderOnPrimary()]),
+          );
 
           connection = providerSetup.rheaContainer.getConnection('primary');
 

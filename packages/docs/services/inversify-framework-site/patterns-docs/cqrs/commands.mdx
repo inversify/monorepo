@@ -42,4 +42,4 @@ Query handlers and event handlers accept the same option.
 
 `transports` is a list. `send()` starts every transport in that list together and fulfills when every one has finished. If one transport fails, `send()` rejects as soon as that failure is known. The other transports are left running. [AMQP 1.0](/patterns/cqrs/amqp) publishes a command to a broker.
 
-`@Command` takes a `transports` list too, for a command handled in another process. Those transports send the command without any handler in this one, and never receive it. See [publish without a handler](/patterns/cqrs/amqp#publish-without-a-handler).
+`@Command` takes a `transports` list too. It says where the command is sent, with or without a handler in this process. For each transport it lists, handlers on that transport only receive, so they can consume from another destination. See [publish without a handler](/patterns/cqrs/amqp#publish-without-a-handler).

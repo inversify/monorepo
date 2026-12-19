@@ -83,7 +83,7 @@ interface CqrsCommandHandler<TCommand extends object = object> {
 
 `command` is the command class. `transports` lists every transport that should receive it. `serviceIdentifier` replaces the handler class as the container key. See [commands](/patterns/cqrs/commands).
 
-`transports` on `@Command` routes the command with no handler, for a command handled in another process. Those transports only send it: none of them receives messages for it. There is no default. A destination also declared by one of its handlers is sent to once. A `SyncTransportDeclaration` adds nothing there, since in-process handlers come from `@CommandHandler`.
+`transports` on `@Command` says where the command is sent. For each transport it lists, the command is sent to those destinations only, and the declarations of its handlers on that transport only receive. A handler can then consume from another destination than the one the command is published to. On a transport `@Command` doesn't list, the command is sent where its handlers declare it, as before. Classes sharing an identifier are one command here too. Declarations on `@Command` never receive, and there is no default. A destination declared on both is sent to once. A `SyncTransportDeclaration` adds nothing there, since in-process handlers come from `@CommandHandler`.
 
 ```ts
 class SyncTransportDeclaration implements TransportDeclaration {
@@ -184,10 +184,10 @@ interface HandlerConfig extends MessageRouteConfig {
 
 `provide()` calls `initialize` with one `HandlerConfig` per transport declaration on each command handler and each event handler. Transports handle both alike: `message.type` is the command or event class and `handler` is the handler class. Resolve `serviceIdentifier` when it is set, and the handler class when it is not.
 
-`messageRouteConfigList` holds one `MessageRouteConfig` per transport declaration on each `@Command` and each `@Event`. Send through these routes, but never receive for them: they have no handler. The sync transport doesn't receive them. A destination can appear in both lists, so return one `params` value per destination from `getConfigList()`, and the message is sent there once.
+`messageRouteConfigList` holds the routes to send through. A message's routes on a transport are its `@Command` or `@Event` declarations for that transport, or, when there are none, its handlers' declarations. Receive for the `HandlerConfig` entries, and send through the `MessageRouteConfig` entries only: the two lists can name different destinations. Several routes can reach one destination, so return one `params` value per destination from `getConfigList()`, and the message is sent there once. The sync transport receives neither list: it runs the handlers it is given.
 
 After `initialize`, `CqrsProvider` reads `getConfigList()`. Each entry maps a command or event class to the `params` passed back into `send()`. A class with handlers goes to the bus of its handlers. A class listed without local handlers goes to the bus its decorator names, `@Command` or `@Event`. With neither decorator, or both, both buses send it.
 
 The command bus waits for every `send()` to succeed, and rejects as soon as one of them fails. The other sends keep going. The event bus calls `send()` without waiting and logs a rejection.
 
-`CommandHandlerMetadata`, `QueryHandlerMetadata`, and `EventHandlerMetadata` are also exported. They are the decorator records `provide()` reads. Transport code receives `HandlerConfig`, which is the per-transport view of a command or event handler, and `MessageRouteConfig`, the view of a `@Command` or `@Event` route.
+`CommandHandlerMetadata`, `QueryHandlerMetadata`, and `EventHandlerMetadata` are also exported. They are the decorator records `provide()` reads. Transport code receives `HandlerConfig`, which is the per-transport view of a command or event handler, and `MessageRouteConfig`, a destination a command or event is sent to.

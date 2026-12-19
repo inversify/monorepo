@@ -171,7 +171,26 @@ class IssueInvoice {
 await cqrsProvider.getCommandBus().send(new IssueInvoice('order-1'));
 ```
 
-A handler in the same process may declare the same address and connection. The message is still sent there once, and the handler's declaration is what lets a listening connection receive from it.
+Once a message declares AMQP 1.0 destinations, its AMQP 1.0 handlers only receive, so they can consume from another address than the one the message is published to, such as a queue bound to an exchange:
+
+```ts
+@EventHandler({
+  event: UsersCreated, // @Event declares '/exchanges/users.created'
+  transports: [
+    new Amqp1Dot0TransportDeclaration({
+      address: '/queues/billing.users.created',
+      connectionIdentifier: 'users',
+    }),
+  ],
+})
+class BillUsersCreatedHandler
+  implements Amqp1Dot0MessageHandler<UsersCreated>
+{
+  // ...
+}
+```
+
+`eventBus.send()` publishes to the exchange only. A handler may also declare the message's own address: the message is still sent there once. A message declaring no AMQP 1.0 destination is sent where its handlers receive, as before.
 
 ## Deserializing messages
 

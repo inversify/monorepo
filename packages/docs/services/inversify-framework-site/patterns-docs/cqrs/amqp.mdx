@@ -79,7 +79,45 @@ await provider.provide(new Container());
 provider.getEventBus().send(new UsersCreated('user-1'));
 ```
 
-No handler is declared or bound. `@Command` takes the same `transports` option, for a command another service handles. These declarations only send: the transport never opens a receiver for them, even with `listenersEnabled`. A handler in the same process can declare the same address and connection. The message is still published there once, and that handler's declaration is what opens the receiver.
+No handler is declared or bound. `@Command` takes the same `transports` option, for a command another service handles. These declarations only send: the transport never opens a receiver for them, even with `listenersEnabled`.
+
+## Publish and consume on different addresses
+
+Once a message declares AMQP 1.0 destinations, its AMQP 1.0 handlers only consume. A publisher sends to an exchange and a consumer reads from a queue bound to it:
+
+```ts
+@Event({
+  identifier: 'users.created',
+  transports: [
+    new Amqp1Dot0TransportDeclaration({
+      address: '/exchanges/users.created',
+      connectionIdentifier: 'users',
+    }),
+  ],
+})
+class UsersCreated {
+  constructor(public readonly id: string) {}
+}
+
+@EventHandler({
+  event: UsersCreated,
+  transports: [
+    new Amqp1Dot0TransportDeclaration({
+      address: '/queues/billing.users.created',
+      connectionIdentifier: 'users',
+    }),
+  ],
+})
+class BillUsersCreatedHandler
+  implements Amqp1Dot0MessageHandler<UsersCreated>
+{
+  // deserialize and handle
+}
+```
+
+`send()` publishes to the exchange only, never to the queue. With `listenersEnabled`, the handler's declaration opens a receiver on the queue. The broker copies the exchange to the queue. A handler declaring the event's own address is fine too: the event is still published there once.
+
+A message declaring no AMQP 1.0 destination is still published where its AMQP 1.0 handlers consume, as in [place an order](#place-an-order).
 
 The declaration's `connectionIdentifier` matches the connection `identifier`. The address is a non-empty string. The default port is `5672`. Reconnect is enabled. Set `connectionOptions.tls` to connect with TLS, or `connectionOptions.sasl` for SASL. `sendTimeout` is unset, so a send waits until the peer settles it. A timeout, when you set one, can expire after the peer has already received the message.
 

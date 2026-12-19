@@ -74,6 +74,7 @@ interface ThrottlingRecord {
 }
 
 interface OrderRecords {
+  readonly archivedOrderIds: string[];
   readonly auditedOrderIds: string[];
   readonly cancelledOrderIds: string[];
   readonly createdOrders: CreateOrder[];
@@ -119,6 +120,7 @@ const eventBusServiceIdentifier: ServiceIdentifier<EventBus> =
 
 function buildOrderRecords(): OrderRecords {
   return {
+    archivedOrderIds: [],
     auditedOrderIds: [],
     cancelledOrderIds: [],
     createdOrders: [],
@@ -263,6 +265,56 @@ class OrderPlaced {
 })
 class IssueInvoice {
   constructor(public readonly orderId: string) {}
+}
+
+@Event({
+  transports: [
+    new Amqp1Dot0TransportDeclaration({
+      address: 'orders.archived.fanout',
+      connectionIdentifier: PEER,
+    }),
+  ],
+})
+class OrderArchived {
+  constructor(public readonly orderId: string) {}
+}
+
+// The test peer has no fanout: this event stands in for the broker binding
+// that copies orders.archived.fanout messages to orders.archived.queue.
+@Event({
+  transports: [
+    new Amqp1Dot0TransportDeclaration({
+      address: 'orders.archived.queue',
+      connectionIdentifier: PEER,
+    }),
+  ],
+})
+class OrderArchivedCopy {
+  constructor(public readonly orderId: string) {}
+}
+
+@EventHandler({
+  event: OrderArchived,
+  transports: [
+    new Amqp1Dot0TransportDeclaration({
+      address: 'orders.archived.queue',
+      connectionIdentifier: PEER,
+    }),
+  ],
+})
+class OrderArchivedHandler implements Amqp1Dot0MessageHandler<OrderArchived> {
+  constructor(
+    @inject(orderRecordsServiceIdentifier)
+    private readonly records: OrderRecords,
+  ) {}
+
+  public deserialize(message: Amqp1Dot0Message): OrderArchived {
+    return new OrderArchived(parseOrderId(message));
+  }
+
+  public handle(event: OrderArchived): void {
+    this.records.archivedOrderIds.push(event.orderId);
+  }
 }
 
 @Event({
@@ -725,6 +777,7 @@ async function startConsumer(
     .toDynamicValue((): EventBus => cqrsProvider.getEventBus());
 
   const handlerTypes: Newable[] = [
+    OrderArchivedHandler,
     AuditCreateOrderHandler,
     CancelOrderHandler,
     CreateOrderHandler,
@@ -899,6 +952,53 @@ describe(Amqp1Dot0TransportProvider, () => {
     it('should not consume from either address', () => {
       expect(peer.getQueuedMessages('orders.placed')).toHaveLength(1);
       expect(peer.getQueuedMessages('invoices.issue')).toHaveLength(1);
+    });
+  });
+
+  describe('having an event declaring where it is published and a handler declaring where it is consumed', () => {
+    const cleanup: Cleanup = createCleanup();
+    let peer: AmqpTestPeer;
+    let producer: ProducerSetup;
+    let consumer: ConsumerSetup;
+    let queueMessageCountAfterPublish: number;
+
+    beforeAll(async () => {
+      peer = await startPeer(cleanup);
+      consumer = await startConsumer(cleanup, peer);
+      producer = await startProducer(cleanup, peer);
+
+      producer.eventBus.send(new OrderArchived('order-12'));
+
+      await peer.waitForQueuedMessages('orders.archived.fanout', 1);
+
+      queueMessageCountAfterPublish = peer.getReceivedMessages(
+        'orders.archived.queue',
+      ).length;
+
+      producer.eventBus.send(new OrderArchivedCopy('order-12'));
+
+      await waitUntil(
+        (): boolean => consumer.records.archivedOrderIds.length > 0,
+      );
+    });
+
+    afterAll(async () => {
+      await cleanup.close();
+    });
+
+    it('should publish the event to the event address only', () => {
+      expect(peer.getReceivedMessages('orders.archived.fanout')).toHaveLength(
+        1,
+      );
+      expect(queueMessageCountAfterPublish).toBe(0);
+    });
+
+    it('should not consume from the event address', () => {
+      expect(peer.getQueuedMessages('orders.archived.fanout')).toHaveLength(1);
+    });
+
+    it('should handle the event received on the handler address', () => {
+      expect(consumer.records.archivedOrderIds).toStrictEqual(['order-12']);
     });
   });
 

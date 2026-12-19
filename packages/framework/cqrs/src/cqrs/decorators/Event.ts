@@ -15,10 +15,11 @@ import { type TransportDeclaration } from '../models/TransportDeclaration.js';
 export interface EventOptions {
   identifier?: string | symbol;
   /**
-   * Transports the event is sent through, whether or not this process handles
-   * it. They only route sends: a transport never receives messages for them.
-   * No transport by default, unlike `@EventHandler`. A
-   * `SyncTransportDeclaration` adds nothing here, since in-process handlers are
+   * Where the event is sent, whether or not this process handles it. For
+   * each transport declared here, the event is sent to these destinations
+   * only, and what its `@EventHandler` declarations give that transport is only
+   * received from. Unlike `@EventHandler`, there is no default. These declarations never make a transport receive.
+   * A `SyncTransportDeclaration` adds nothing here: in-process handlers are
    * declared by `@EventHandler`.
    */
   transports?: TransportDeclaration[];

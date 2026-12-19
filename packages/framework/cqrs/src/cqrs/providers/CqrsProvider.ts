@@ -167,7 +167,7 @@ export class CqrsProvider {
     const handlerConfigs: Record<MessageKind, HandlerConfigsByTransport> =
       this.#buildHandlerConfigs();
     const messageRouteConfigs: MessageRouteConfigsByTransport =
-      this.#buildMessageRouteConfigs();
+      this.#buildMessageRouteConfigs(handlerConfigs);
 
     await this.#initializeTransportProviders(
       container,
@@ -389,11 +389,55 @@ export class CqrsProvider {
   }
 
   /**
-   * Routes declared by `@Command` and `@Event`, by transport identifier. Only
-   * the external transports receive them: in-process handlers are declared by
-   * handler decorators alone.
+   * Routes each external transport sends through, by transport identifier.
+   * A message is sent where its `@Command` or `@Event` decorator declares it
+   * for that transport. When the decorator declares nothing for that
+   * transport, the message is sent where its handlers declare it. Types
+   * sharing an identifier are one message here too.
    */
-  #buildMessageRouteConfigs(): MessageRouteConfigsByTransport {
+  #buildMessageRouteConfigs(
+    handlerConfigs: Record<MessageKind, HandlerConfigsByTransport>,
+  ): MessageRouteConfigsByTransport {
+    const declaredRouteConfigs: MessageRouteConfigsByTransport =
+      this.#buildDeclaredMessageRouteConfigs();
+    const messageRouteConfigs: MessageRouteConfigsByTransport = new Map();
+
+    for (const handlerConfigsByTransport of [
+      handlerConfigs.command,
+      handlerConfigs.event,
+    ]) {
+      for (const [transportIdentifier, configs] of handlerConfigsByTransport) {
+        const declaredMessages: Set<string | symbol | MessageType> = new Set(
+          (declaredRouteConfigs.get(transportIdentifier) ?? []).map(
+            (config: MessageRouteConfig): string | symbol | MessageType =>
+              this.#getMessageKey(config),
+          ),
+        );
+
+        for (const config of configs) {
+          if (!declaredMessages.has(this.#getMessageKey(config))) {
+            this.#pushConfig(messageRouteConfigs, {
+              message: config.message,
+              transport: config.transport,
+            });
+          }
+        }
+      }
+    }
+
+    for (const configs of declaredRouteConfigs.values()) {
+      for (const config of configs) {
+        this.#pushConfig(messageRouteConfigs, config);
+      }
+    }
+
+    return messageRouteConfigs;
+  }
+
+  /**
+   * Routes declared by `@Command` and `@Event`, by transport identifier.
+   */
+  #buildDeclaredMessageRouteConfigs(): MessageRouteConfigsByTransport {
     const messageRouteConfigs: MessageRouteConfigsByTransport = new Map();
 
     const commandRouteMetadataList: MessageRouteMetadata[] | undefined =
@@ -611,6 +655,13 @@ export class CqrsProvider {
     if (!types.includes(type)) {
       types.push(type);
     }
+  }
+
+  /**
+   * What names a message: its identifier, or its type when it has none.
+   */
+  #getMessageKey(config: MessageRouteConfig): string | symbol | MessageType {
+    return config.message.identifier ?? config.message.type;
   }
 
   #getRoutes(kind: MessageKind): MessageRoutes {

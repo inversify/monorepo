@@ -15,10 +15,12 @@ import { type TransportDeclaration } from '../models/TransportDeclaration.js';
 export interface CommandOptions {
   identifier?: string | symbol;
   /**
-   * Transports the command is sent through, whether or not this process
-   * handles it. They only route sends: a transport never receives messages
-   * for them. No transport by default. A `SyncTransportDeclaration` adds
-   * nothing here, since in-process handlers are declared by `@CommandHandler`.
+   * Where the command is sent, whether or not this process handles it. For
+   * each transport declared here, the command is sent to these destinations
+   * only, and what its `@CommandHandler` declarations give that transport is only
+   * received from. These declarations never make a transport receive.
+   * A `SyncTransportDeclaration` adds nothing here: in-process handlers are
+   * declared by `@CommandHandler`.
    */
   transports?: TransportDeclaration[];
 }

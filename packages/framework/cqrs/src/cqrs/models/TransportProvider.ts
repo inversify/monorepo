@@ -8,11 +8,13 @@ export interface TransportProvider<TParams> {
   getConfigList(): Iterable<TransportProviderConfig<TParams>>;
   getIdentifier(): string | symbol;
   /**
-   * `configList` holds the routes declared by handlers, and
-   * `messageRouteConfigList` the routes declared by `@Command` and `@Event`.
-   * Both are sent through. A message route has no handler, so a transport
-   * never receives messages for it. A destination declared by both is sent to
-   * once: see `TransportProviderConfig.params`.
+   * `configList` holds the handlers on this transport: the routes it may
+   * receive messages from. `messageRouteConfigList` holds the routes it sends
+   * messages through. A message is sent where its `@Command` or `@Event`
+   * declares it for this transport, and otherwise where its handlers declare
+   * it, so the route a handler receives from need not be where the message is
+   * sent. Return one `params` value per destination from `getConfigList()`:
+   * see `TransportProviderConfig.params`.
    */
   initialize(
     container: Container,

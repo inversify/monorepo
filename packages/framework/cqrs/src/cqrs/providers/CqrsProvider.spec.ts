@@ -361,7 +361,15 @@ describe(CqrsProvider, () => {
                 transport: handlerMetadataFixture.transports[0],
               },
             ],
-            [],
+            [
+              {
+                message: {
+                  identifier: commandMetadataFixture.identifier,
+                  type: ReserveStock,
+                },
+                transport: handlerMetadataFixture.transports[0],
+              },
+            ],
           );
         });
       });
@@ -419,7 +427,15 @@ describe(CqrsProvider, () => {
                 transport: handlerMetadataFixture.transports[0],
               },
             ],
-            [],
+            [
+              {
+                message: {
+                  identifier: undefined,
+                  type: ReserveStock,
+                },
+                transport: handlerMetadataFixture.transports[0],
+              },
+            ],
           );
         });
       });
@@ -507,7 +523,22 @@ describe(CqrsProvider, () => {
                 transport: secondHandlerMetadataFixture.transports[0],
               },
             ],
-            [],
+            [
+              {
+                message: {
+                  identifier: 'stock.reserve',
+                  type: ReserveStock,
+                },
+                transport: firstHandlerMetadataFixture.transports[0],
+              },
+              {
+                message: {
+                  identifier: 'stock.release',
+                  type: ReleaseStock,
+                },
+                transport: secondHandlerMetadataFixture.transports[0],
+              },
+            ],
           );
         });
       });
@@ -590,7 +621,15 @@ describe(CqrsProvider, () => {
                 transport: amqpHandlerMetadataFixture.transports[0],
               },
             ],
-            [],
+            [
+              {
+                message: {
+                  identifier: 'stock.reserve',
+                  type: ReserveStock,
+                },
+                transport: amqpHandlerMetadataFixture.transports[0],
+              },
+            ],
           );
         });
 
@@ -610,7 +649,15 @@ describe(CqrsProvider, () => {
                 transport: inProcessHandlerMetadataFixture.transports[0],
               },
             ],
-            [],
+            [
+              {
+                message: {
+                  identifier: 'stock.release',
+                  type: ReleaseStock,
+                },
+                transport: inProcessHandlerMetadataFixture.transports[0],
+              },
+            ],
           );
         });
       });
@@ -731,7 +778,15 @@ describe(CqrsProvider, () => {
                 transport: handlerMetadataFixture.transports[0],
               },
             ],
-            [],
+            [
+              {
+                message: {
+                  identifier: 'stock.reserved',
+                  type: StockReserved,
+                },
+                transport: handlerMetadataFixture.transports[0],
+              },
+            ],
           );
         });
       });
@@ -868,7 +923,7 @@ describe(CqrsProvider, () => {
           vitest.clearAllMocks();
         });
 
-        it('should call transportProvider.initialize() with the handler route and the message route', () => {
+        it('should call transportProvider.initialize() with the handler route and only the message route to send through', () => {
           expect(
             transportProviderMock.initialize,
           ).toHaveBeenCalledExactlyOnceWith(
@@ -889,6 +944,171 @@ describe(CqrsProvider, () => {
                 message: {
                   identifier: 'stock.reserved',
                   type: StockReserved,
+                },
+                transport: routeMetadataFixture.transports[0],
+              },
+            ],
+          );
+        });
+      });
+    });
+
+    describe('having event route metadata for another transport and event handler metadata for the transport', () => {
+      let containerFixture: Container;
+      let handlerMetadataFixture: EventHandlerMetadata;
+      let transportProviderMock: Mocked<TransportProvider<string>>;
+
+      beforeAll(() => {
+        containerFixture = new Container();
+        transportProviderMock = buildTransportProviderMock('amqp');
+        handlerMetadataFixture = {
+          event: StockReserved,
+          serviceIdentifier: undefined,
+          target: StockReservedHandler,
+          transports: [
+            {
+              identifier: 'amqp',
+            },
+          ],
+        };
+      });
+
+      describe('when called', () => {
+        beforeAll(async () => {
+          vitest
+            .mocked(getOwnReflectMetadata)
+            .mockReturnValueOnce(undefined)
+            .mockReturnValueOnce([handlerMetadataFixture])
+            .mockReturnValueOnce({
+              identifier: 'stock.reserved',
+            })
+            .mockReturnValueOnce(undefined)
+            .mockReturnValueOnce([
+              {
+                message: StockReserved,
+                transports: [
+                  {
+                    identifier: 'other',
+                  },
+                ],
+              },
+            ])
+            .mockReturnValueOnce({
+              identifier: 'stock.reserved',
+            });
+
+          await new CqrsProvider([transportProviderMock]).provide(
+            containerFixture,
+          );
+        });
+
+        afterAll(() => {
+          vitest.clearAllMocks();
+        });
+
+        it('should call transportProvider.initialize() with the handler route to send through', () => {
+          expect(
+            transportProviderMock.initialize,
+          ).toHaveBeenCalledExactlyOnceWith(
+            containerFixture,
+            [
+              {
+                handler: StockReservedHandler,
+                message: {
+                  identifier: 'stock.reserved',
+                  type: StockReserved,
+                },
+                serviceIdentifier: undefined,
+                transport: handlerMetadataFixture.transports[0],
+              },
+            ],
+            [
+              {
+                message: {
+                  identifier: 'stock.reserved',
+                  type: StockReserved,
+                },
+                transport: handlerMetadataFixture.transports[0],
+              },
+            ],
+          );
+        });
+      });
+    });
+
+    describe('having command route metadata and a handler of another command type with the same identifier', () => {
+      let containerFixture: Container;
+      let handlerMetadataFixture: CommandHandlerMetadata;
+      let routeMetadataFixture: MessageRouteMetadata;
+      let transportProviderMock: Mocked<TransportProvider<string>>;
+
+      beforeAll(() => {
+        containerFixture = new Container();
+        transportProviderMock = buildTransportProviderMock('amqp');
+        handlerMetadataFixture = {
+          command: ReleaseStock,
+          serviceIdentifier: undefined,
+          target: ReleaseStockHandler,
+          transports: [
+            {
+              identifier: 'amqp',
+            },
+          ],
+        };
+        routeMetadataFixture = {
+          message: ReserveStock,
+          transports: [
+            {
+              identifier: 'amqp',
+            },
+          ],
+        };
+      });
+
+      describe('when called', () => {
+        beforeAll(async () => {
+          vitest
+            .mocked(getOwnReflectMetadata)
+            .mockReturnValueOnce([handlerMetadataFixture])
+            .mockReturnValueOnce({
+              identifier: 'stock',
+            })
+            .mockReturnValueOnce(undefined)
+            .mockReturnValueOnce([routeMetadataFixture])
+            .mockReturnValueOnce({
+              identifier: 'stock',
+            });
+
+          await new CqrsProvider([transportProviderMock]).provide(
+            containerFixture,
+          );
+        });
+
+        afterAll(() => {
+          vitest.clearAllMocks();
+        });
+
+        it('should call transportProvider.initialize() with only the message route to send through', () => {
+          expect(
+            transportProviderMock.initialize,
+          ).toHaveBeenCalledExactlyOnceWith(
+            containerFixture,
+            [
+              {
+                handler: ReleaseStockHandler,
+                message: {
+                  identifier: 'stock',
+                  type: ReleaseStock,
+                },
+                serviceIdentifier: undefined,
+                transport: handlerMetadataFixture.transports[0],
+              },
+            ],
+            [
+              {
+                message: {
+                  identifier: 'stock',
+                  type: ReserveStock,
                 },
                 transport: routeMetadataFixture.transports[0],
               },
