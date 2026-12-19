@@ -408,13 +408,18 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
     message: object,
     params: Amqp1Dot0TransportParams,
   ): Promise<void> {
+    const destination: Amqp1Dot0TransportParams = {
+      address: params.address,
+      connectionIdentifier: params.connectionIdentifier,
+    };
+
     if (this.#state === 'closed') {
       return this.#giveUp(
         message,
         new Amqp1Dot0SendError(this.#buildClosedError().message, {
           attempts: 0,
           inDoubt: false,
-          params,
+          params: destination,
           reason: 'closed',
         }),
       );
@@ -425,7 +430,7 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
     }
 
     const entry: ConnectionEntry = this.#getConnectionEntry(
-      params.connectionIdentifier,
+      destination.connectionIdentifier,
     );
 
     if (entry.connection === undefined) {
@@ -433,14 +438,14 @@ export class Amqp1Dot0TransportProvider implements TransportProvider<Amqp1Dot0Tr
     }
 
     const serializer: Amqp1Dot0Serializer =
-      entry.config.serializers?.get(params.address) ?? this.#serializer;
+      entry.config.serializers?.get(destination.address) ?? this.#serializer;
 
     const rheaMessage: RheaSendableMessage = buildRheaMessage(
       serializer.serialize(message),
     );
 
     await this.#trackSend(async (): Promise<void> =>
-      this.#sendWithRetries(entry, message, params, rheaMessage),
+      this.#sendWithRetries(entry, message, destination, rheaMessage),
     );
   }
 

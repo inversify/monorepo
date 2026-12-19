@@ -3661,6 +3661,55 @@ describe(Amqp1Dot0TransportProvider, () => {
         });
       });
 
+      describe('when called, and the params change before the retry', () => {
+        let providerSetup: ProviderSetup;
+        let result: unknown;
+        let sender: FakeRheaLink;
+
+        beforeAll(async () => {
+          providerSetup = await initializeSender({
+            sendRetry: { backoff: (): number => 0 },
+            serializer: serializerMock,
+          });
+
+          const params: { address: string; connectionIdentifier: string } = {
+            address: 'orders.create',
+            connectionIdentifier: 'primary',
+          };
+
+          const sendResult: Promise<unknown> = captureError(async () =>
+            providerSetup.provider.send(commandFixture, params),
+          );
+
+          sender = await waitForSentMessages(providerSetup, 1);
+
+          params.address = 'orders.cancel';
+
+          sender.settle(sentAt(sender, 0), 'released');
+
+          await waitForSentMessages(providerSetup, 2);
+          sender.settle(sentAt(sender, 1), 'accepted');
+
+          result = await sendResult;
+        });
+
+        afterAll(async () => {
+          await providerSetup.provider.close();
+
+          vitest.clearAllMocks();
+        });
+
+        it('should retry on the original address', () => {
+          expect(
+            providerSetup.rheaContainer.getConnection('primary').senders,
+          ).toStrictEqual([sender]);
+        });
+
+        it('should resolve', () => {
+          expect(result).toBeUndefined();
+        });
+      });
+
       describe.each<
         [string, (sender: FakeRheaLink) => void, Amqp1Dot0SendError]
       >([
