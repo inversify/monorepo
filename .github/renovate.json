@@ -166,6 +166,26 @@
       }
     },
     {
+      "description": "Add a changeset to publishable packages on major updates of their published dependencies: minor for 0.x packages, major otherwise",
+      "matchDepTypes": [
+        "dependencies",
+        "optionalDependencies",
+        "peerDependencies"
+      ],
+      "matchManagers": ["npm"],
+      "matchUpdateTypes": ["major"],
+      "postUpgradeTasks": {
+        "commands": [
+          "node scripts/create-renovate-major-changeset.js {{{packageFile}}} {{{depName}}} {{{depType}}}"
+        ],
+        "executionMode": "update",
+        "fileFilters": [".changeset/renovate-*.md"],
+        "installTools": {
+          "node": {}
+        }
+      }
+    },
+    {
       "automerge": true,
       "description": "Automerge the annual LICENSE copyright year bump",
       "matchPackageNames": ["license-year"],
