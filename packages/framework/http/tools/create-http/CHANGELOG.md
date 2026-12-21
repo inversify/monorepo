@@ -1,5 +1,11 @@
 # @inversifyjs/create-http
 
+## 0.9.5
+
+### Patch Changes
+
+- Fixed PrismaClient injection
+
 ## 0.9.4
 
 ### Patch Changes
