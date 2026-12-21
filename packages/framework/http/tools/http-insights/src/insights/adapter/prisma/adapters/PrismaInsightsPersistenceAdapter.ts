@@ -1,8 +1,12 @@
 import { randomUUID } from 'node:crypto';
 
+import { injectPrismaClient } from '@inversifyjs/prisma';
 import { inject, injectable } from 'inversify';
 
-import { Prisma, PrismaClient } from '../../../../generated/prisma/client.js';
+import {
+  Prisma,
+  type PrismaClient,
+} from '../../../../generated/prisma/client.js';
 import {
   type BaseCallsFilterQuery,
   type CallsFilterQuery,
@@ -47,7 +51,7 @@ export class PrismaInsightsPersistenceAdapter implements CallPersistenceOutputPo
   constructor(
     @inject(CallFromPrismaCallBuilder)
     callFromPrismaCallBuilder: CallFromPrismaCallBuilder,
-    @inject(PrismaClient)
+    @injectPrismaClient
     prismaClient: PrismaClient,
   ) {
     this.#callFromPrismaCallBuilder = callFromPrismaCallBuilder;
