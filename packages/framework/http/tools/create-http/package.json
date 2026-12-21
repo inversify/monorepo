@@ -25,7 +25,7 @@
     "oxlint-tsgolint": "7.0.2009",
     "promptfoo": "0.128.0",
     "rimraf": "6.1.5",
-    "typescript": "7.1.1-rc",
+    "typescript": "7.1.2",
     "vitest": "5.1.2"
   },
   "devEngines": {
