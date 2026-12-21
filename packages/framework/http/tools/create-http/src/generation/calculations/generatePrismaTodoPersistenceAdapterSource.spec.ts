@@ -13,7 +13,7 @@ describe(generatePrismaTodoPersistenceAdapterSource, () => {
 
     it('should generate a Prisma adapter that implements TodoPersistencePort', () => {
       expect(result).toContain(
-        "import {\n  Prisma,\n  PrismaClient,\n  type Todo as PrismaTodo,\n} from '../../../../generated/prisma/client.js';",
+        "import {\n  Prisma,\n  type PrismaClient,\n  type Todo as PrismaTodo,\n} from '../../../../generated/prisma/client.js';",
       );
       expect(result).toContain(
         "import { TodoFromPrismaTodoBuilder } from '../builders/TodoFromPrismaTodoBuilder.js';",
@@ -21,7 +21,12 @@ describe(generatePrismaTodoPersistenceAdapterSource, () => {
       expect(result).toContain(
         'export class PrismaTodoPersistenceAdapter implements TodoPersistencePort',
       );
-      expect(result).toContain('@inject(PrismaClient)');
+      expect(result).toContain(
+        "import { injectPrismaClient } from '@inversifyjs/prisma';",
+      );
+      expect(result).toContain(
+        '@injectPrismaClient prismaClient: PrismaClient',
+      );
       expect(result).toContain('@inject(TodoFromPrismaTodoBuilder)');
       expect(result).toContain('this.#prismaClient.todo.create');
       expect(result).toContain('this.#prismaClient.todo.findFirst');

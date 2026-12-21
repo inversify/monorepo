@@ -1,9 +1,10 @@
 export function generatePrismaTodoPersistenceAdapterSource(): string {
-  return `import { inject, injectable } from 'inversify';
+  return `import { injectPrismaClient } from '@inversifyjs/prisma';
+import { inject, injectable } from 'inversify';
 
 import {
   Prisma,
-  PrismaClient,
+  type PrismaClient,
   type Todo as PrismaTodo,
 } from '../../../../generated/prisma/client.js';
 import {
@@ -23,7 +24,7 @@ export class PrismaTodoPersistenceAdapter implements TodoPersistencePort {
   readonly #todoFromPrismaTodoBuilder: TodoFromPrismaTodoBuilder;
 
   constructor(
-    @inject(PrismaClient) prismaClient: PrismaClient,
+    @injectPrismaClient prismaClient: PrismaClient,
     @inject(TodoFromPrismaTodoBuilder)
     todoFromPrismaTodoBuilder: TodoFromPrismaTodoBuilder,
   ) {
