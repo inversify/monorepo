@@ -9,7 +9,7 @@
     "@rollup/plugin-terser": "1.1.0",
     "@rollup/plugin-typescript": "12.4.0",
     "rollup-plugin-dts": "6.5.1",
-    "rollup": "4.71.1"
+    "rollup": "5.0.2"
   },
   "devDependencies": {
     "@inversifyjs/foundation-oxfmt-config": "workspace:*",
