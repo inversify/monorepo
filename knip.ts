@@ -60,66 +60,61 @@ export default {
     "packages/docs/tools/*": defaultWorkspaceProjectConfig,
     "packages/docs-mintlify": defaultWorkspaceProjectConfig,
     "packages/docs/tools/binding-decorators-code-examples": {
-      entry: ["src/examples/**/*.ts", "src/scripts/generateExamples/index.ts"],
+      entry: ["src/examples/**/*.ts"],
       ignoreDependencies: defaultWorkspaceProjectConfig.ignoreDependencies,
       project: defaultWorkspaceProjectConfig.project,
     },
     "packages/docs/tools/inversify-code-examples": {
-      entry: ["src/examples/**/*.ts", "src/scripts/generateExamples/index.ts"],
+      entry: ["src/examples/**/*.ts"],
       ignoreDependencies: defaultWorkspaceProjectConfig.ignoreDependencies,
       project: defaultWorkspaceProjectConfig.project,
     },
     "packages/docs/tools/inversify-db-code-examples": {
-      entry: ["src/examples/**/*.ts", "src/scripts/generateExamples/index.ts"],
-      ignoreDependencies: [
-        ...defaultWorkspaceProjectConfig.ignoreDependencies,
-        // Required by `prisma generate`; not imported from application source.
-        "@prisma/client",
-      ],
+      entry: ["src/examples/**/*.ts"],
       project: defaultWorkspaceProjectConfig.project,
     },
     "packages/docs/tools/inversify-graphql-code-examples": {
-      entry: ["src/examples/**/*.{mts,ts}", "src/scripts/generateExamples/index.ts"],
+      entry: ["src/examples/**/*.{mts,ts}"],
       ignoreDependencies: defaultWorkspaceProjectConfig.ignoreDependencies,
       project: defaultWorkspaceProjectConfig.project,
     },
     "packages/docs/tools/inversify-grpc-code-examples": {
-      entry: ["src/examples/**/*.ts", "src/scripts/generateExamples/index.ts"],
+      entry: ["src/examples/**/*.ts"],
       ignoreDependencies: [...defaultWorkspaceProjectConfig.ignoreDependencies, "ts-proto"],
       project: defaultWorkspaceProjectConfig.project,
     },
     "packages/docs/tools/inversify-http-code-examples": {
-      entry: ["src/examples/**/*.ts", "src/scripts/generateExamples/index.ts"],
+      entry: ["src/examples/**/*.ts"],
       ignoreDependencies: defaultWorkspaceProjectConfig.ignoreDependencies,
       project: defaultWorkspaceProjectConfig.project,
     },
     "packages/docs/tools/inversify-http-open-api-code-examples": {
-      entry: ["src/examples/**/*.ts", "src/scripts/generateExamples/index.ts"],
+      entry: ["src/examples/**/*.ts"],
       ignoreDependencies: defaultWorkspaceProjectConfig.ignoreDependencies,
       project: defaultWorkspaceProjectConfig.project,
     },
     "packages/docs/tools/inversify-http-opentelemetry-code-examples": {
-      entry: ["src/examples/**/*.ts", "src/scripts/generateExamples/index.ts"],
+      entry: ["src/examples/**/*.ts"],
       ignoreDependencies: defaultWorkspaceProjectConfig.ignoreDependencies,
       project: defaultWorkspaceProjectConfig.project,
     },
     "packages/docs/tools/inversify-config-code-examples": {
-      entry: ["src/examples/**/*.ts", "src/scripts/generateExamples/index.ts"],
+      entry: ["src/examples/**/*.ts"],
       ignoreDependencies: defaultWorkspaceProjectConfig.ignoreDependencies,
       project: defaultWorkspaceProjectConfig.project,
     },
     "packages/docs/tools/inversify-logger-code-examples": {
-      entry: ["src/examples/**/*.ts", "src/scripts/generateExamples/index.ts"],
+      entry: ["src/examples/**/*.ts"],
       ignoreDependencies: defaultWorkspaceProjectConfig.ignoreDependencies,
       project: defaultWorkspaceProjectConfig.project,
     },
     "packages/docs/tools/inversify-patterns-code-examples": {
-      entry: ["src/examples/**/*.ts", "src/scripts/generateExamples/index.ts"],
+      entry: ["src/examples/**/*.ts"],
       ignoreDependencies: defaultWorkspaceProjectConfig.ignoreDependencies,
       project: defaultWorkspaceProjectConfig.project,
     },
     "packages/docs/tools/inversify-validation-code-examples": {
-      entry: ["src/examples/**/*.ts", "src/scripts/generateExamples/index.ts"],
+      entry: ["src/examples/**/*.ts"],
       ignoreDependencies: defaultWorkspaceProjectConfig.ignoreDependencies,
       project: defaultWorkspaceProjectConfig.project,
     },
@@ -173,7 +168,6 @@ export default {
         "evals/add-resource/providers/*.mjs",
         "src/cli/runCreateHttp.entrypoint.ts",
       ],
-      ignoreDependencies: ["@opencode-ai/sdk"],
       project: defaultWorkspaceProjectConfig.project,
     },
     "packages/framework/http/tools/e2e-tests": {
@@ -196,16 +190,9 @@ export default {
       ignoreDependencies: [...defaultWorkspaceProjectConfig.ignoreDependencies, "k6"],
       project: defaultWorkspaceProjectConfig.project,
     },
-    "packages/framework/http/tools/http-insights": {
-      ...defaultWorkspaceProjectConfig,
-      ignoreDependencies: [
-        ...defaultWorkspaceProjectConfig.ignoreDependencies,
-        // Required by `prisma generate`; not imported from application source.
-        "@prisma/client",
-      ],
-    },
+    "packages/framework/http/tools/http-insights": defaultWorkspaceProjectConfig,
     "packages/framework/http/tools/http-insights-ui": {
-      entry: ["src/index.ts", "**/?(*.)+(spec|spec-d).[jt]s?(x)", "index.html"],
+      entry: ["src/index.ts", "**/?(*.)+(spec|spec-d).[jt]s?(x)"],
       project: defaultWorkspaceProjectConfig.project,
     },
     "packages/framework/validation/libraries/*": defaultWorkspaceProjectConfig,
