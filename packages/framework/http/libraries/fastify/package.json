@@ -5,7 +5,7 @@
   },
   "description": "InversifyJs http fastify package",
   "dependencies": {
-    "@fastify/cookie": "11.1.5",
+    "@fastify/cookie": "11.1.6",
     "@fastify/formbody": "9.0.2",
     "@fastify/multipart": "10.1.10",
     "@inversifyjs/http-core": "workspace:*",
@@ -19,10 +19,10 @@
     "@stryker-mutator/vitest-runner": "10.1.1",
     "@types/node": "26.6.12",
     "@vitest/coverage-v8": "5.1.2",
-    "fastify": "5.12.9",
+    "fastify": "5.12.10",
     "oxfmt": "0.83.0",
     "oxlint": "1.98.0",
-    "oxlint-tsgolint": "7.0.2009",
+    "oxlint-tsgolint": "7.1.2000",
     "rimraf": "6.1.5",
     "typescript": "7.0.2",
     "vitest": "5.1.2"
@@ -48,7 +48,7 @@
   },
   "name": "@inversifyjs/http-fastify",
   "peerDependencies": {
-    "fastify": "^5.12.9",
+    "fastify": "^5.12.10",
     "inversify": "^8.3.1"
   },
   "publishConfig": {
