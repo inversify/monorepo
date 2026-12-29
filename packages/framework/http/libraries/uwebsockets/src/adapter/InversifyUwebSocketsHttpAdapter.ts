@@ -591,7 +591,10 @@ export class InversifyUwebSocketsHttpAdapter extends InversifyHttpAdapter<
   }
 
   #parseParams(request: HttpRequest): Record<string, string> {
-    const params: Record<string, string> = {};
+    const params: Record<string, string> = Object.create(null) as Record<
+      string,
+      string
+    >;
     const missingParamNameList: string[] = [];
 
     for (const paramName of (request as CustomHttpRequest)[

@@ -22,7 +22,9 @@ function captureParams(
   request: HttpRequest,
   paramNameList: string[],
 ): Record<string, string | undefined> {
-  const params: Record<string, string | undefined> = {};
+  const params: Record<string, string | undefined> = Object.create(
+    null,
+  ) as Record<string, string | undefined>;
 
   for (const paramName of paramNameList) {
     params[paramName] = request.getParameter(paramName);

@@ -272,6 +272,17 @@ describe(CaptureRequestValues, () => {
         }
 
         @CaptureRequestValues({
+          params: ['storeId', '__proto__'],
+        })
+        @Get('/:__proto__/proto')
+        public async getProto(
+          @readCapturedParamsAfterAwait()
+          params: Record<string, string>,
+        ): Promise<Record<string, string>> {
+          return params;
+        }
+
+        @CaptureRequestValues({
           params: ['userId'],
         })
         @Get('/:userId/partial')
@@ -307,6 +318,23 @@ describe(CaptureRequestValues, () => {
         await expect(response.json()).resolves.toStrictEqual({
           storeId: 'store-1',
           userId: 'user-1',
+        });
+      });
+    });
+
+    describe('when sending a request to a route with a __proto__ param', () => {
+      let response: Response;
+
+      beforeAll(async () => {
+        response = await fetch(
+          `http://${server.host}:${server.port.toString()}/stores/store-1/users/user-1/proto`,
+        );
+      });
+
+      it('should return the __proto__ param after an await', async () => {
+        await expect(response.json()).resolves.toStrictEqual({
+          ['__proto__']: 'user-1',
+          storeId: 'store-1',
         });
       });
     });

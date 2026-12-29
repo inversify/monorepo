@@ -283,6 +283,14 @@ describe(InversifyUwebSocketsHttpAdapter, () => {
           return { params, url };
         }
 
+        @Get('/:__proto__/proto')
+        public async getProto(
+          @Params() params: Record<string, string>,
+          @Params({ name: '__proto__' }) param: string,
+        ): Promise<Record<string, unknown>> {
+          return { param, params };
+        }
+
         @Get('/:userId/name')
         public async getName(
           @Params({ name: 'userId' }) userId: string,
@@ -359,6 +367,26 @@ describe(InversifyUwebSocketsHttpAdapter, () => {
       it('should return the named route param decoded', async () => {
         await expect(namedParamResponse.json()).resolves.toStrictEqual({
           userId: 'John Doe',
+        });
+      });
+    });
+
+    describe('when sending a GET request to a route with a __proto__ param', () => {
+      let response: Response;
+
+      beforeAll(async () => {
+        response = await fetch(
+          `http://${server.host}:${server.port.toString()}/stores/store-1/users/John%20Doe/proto`,
+        );
+      });
+
+      it('should return the __proto__ param', async () => {
+        await expect(response.json()).resolves.toStrictEqual({
+          param: 'John Doe',
+          params: {
+            ['__proto__']: 'John Doe',
+            storeId: 'store-1',
+          },
         });
       });
     });
