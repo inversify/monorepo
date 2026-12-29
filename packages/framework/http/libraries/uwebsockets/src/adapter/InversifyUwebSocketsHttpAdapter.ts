@@ -26,6 +26,7 @@ import {
 } from 'uWebSockets.js';
 
 import { pipeStreamOverResponse } from '../actions/pipeStreamOverResponse.js';
+import { decodeRouteParam } from '../calculations/decodeRouteParam.js';
 import { getClassMethodRequestTransformerList } from '../calculations/getClassMethodRequestTransformerList.js';
 import { getClassRequestTransformerList } from '../calculations/getClassRequestTransformerList.js';
 import { getRawQuery } from '../calculations/getRawQuery.js';
@@ -171,6 +172,10 @@ export class InversifyUwebSocketsHttpAdapter extends InversifyHttpAdapter<
                     res,
                     this.#requestTransformerOptions,
                   );
+
+                  // Transformers may return a different request object.
+                  (request as CustomHttpRequest)[routeParamNameListSymbol] =
+                    routeParamNameList;
                 }
               } catch (error: unknown) {
                 await routeParams.handleError(request, res, error);
@@ -359,7 +364,7 @@ export class InversifyUwebSocketsHttpAdapter extends InversifyHttpAdapter<
   ): Record<string, string> | string | undefined {
     return parameterName === undefined
       ? this.#parseParams(request)
-      : request.getParameter(parameterName);
+      : this.#parseParam(request, parameterName);
   }
 
   protected _getQuery(request: HttpRequest): Record<string, unknown>;
@@ -577,17 +582,34 @@ export class InversifyUwebSocketsHttpAdapter extends InversifyHttpAdapter<
     return headers;
   }
 
+  #parseParam(request: HttpRequest, parameterName: string): string | undefined {
+    const param: string | undefined = request.getParameter(parameterName);
+
+    return param === undefined
+      ? undefined
+      : decodeRouteParam(parameterName, param);
+  }
+
   #parseParams(request: HttpRequest): Record<string, string> {
     const params: Record<string, string> = {};
+    const missingParamNameList: string[] = [];
 
     for (const paramName of (request as CustomHttpRequest)[
       routeParamNameListSymbol
     ] ?? []) {
-      const param: string | undefined = request.getParameter(paramName);
+      const param: string | undefined = this.#parseParam(request, paramName);
 
-      if (param !== undefined) {
+      if (param === undefined) {
+        missingParamNameList.push(paramName);
+      } else {
         params[paramName] = param;
       }
+    }
+
+    if (missingParamNameList.length > 0) {
+      throw new Error(
+        `Unable to get all route parameters, missing: ${missingParamNameList.join(', ')}. If the route uses @CaptureRequestValues(), include every route parameter in its "params" option.`,
+      );
     }
 
     return params;

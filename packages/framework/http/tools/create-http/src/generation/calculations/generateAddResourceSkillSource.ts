@@ -22,7 +22,7 @@ Ask a focused question only when a missing choice would materially change the pu
 
 ## Implement the vertical slice
 
-1. Update \`prisma/contract.prisma\`. Run the \`db:generate\` script, then plan the migration with \`prisma migration plan --name <change>\`. Planning does not need a database. Never rewrite an existing migration and never write migration files by hand. Apply it with the \`db:migrate\` script when a database is available.
+1. Update \`prisma/contract.prisma\`. Run the \`db:generate\` script, then plan the migration with \`prisma migration plan --name <change> --from <latest migration>\`, where \`<latest migration>\` is the directory name of the last migration \`prisma migration list\` shows. Always pass \`--from\`: the default origin only advances when migrations are applied locally, so a plan without it can fork the migration history and fail to deploy. If the command warns with \`MIGRATION.PLAN_ORIGIN_FORKS\`, delete the migration it just created and plan it again from the latest one. Planning does not need a database. Never rewrite an existing migration and never write migration files by hand. Apply it with the \`db:migrate\` script when a database is available.
 2. Add a domain interface under \`src/<resource>/domain/models\`. Domain models must be interfaces, not classes. Keep them independent of Prisma and HTTP concerns.
 3. Define the persistence contract under \`application/ports\` and its service identifier under \`application/models\`.
 4. Name the Prisma row type under \`adapter/prisma/models\` (\`export type Prisma<Model> = Scalars<Models.public_<Model>>\`). Implement the Prisma adapter and a builder that maps Prisma records to the domain model. Keep database names such as \`created_at\` behind this boundary.
@@ -80,7 +80,7 @@ Ask a focused question only when a missing choice would materially change the pu
 
 ## Implement the vertical slice
 
-1. Update \`prisma/contract.prisma\`. Run the \`db:generate\` script, then plan the migration with \`prisma migration plan --name <change>\`. Planning does not need a database. Never rewrite an existing migration and never write migration files by hand. Apply it with the \`db:migrate\` script when a database is available.
+1. Update \`prisma/contract.prisma\`. Run the \`db:generate\` script, then plan the migration with \`prisma migration plan --name <change> --from <latest migration>\`, where \`<latest migration>\` is the directory name of the last migration \`prisma migration list\` shows. Always pass \`--from\`: the default origin only advances when migrations are applied locally, so a plan without it can fork the migration history and fail to deploy. If the command warns with \`MIGRATION.PLAN_ORIGIN_FORKS\`, delete the migration it just created and plan it again from the latest one. Planning does not need a database. Never rewrite an existing migration and never write migration files by hand. Apply it with the \`db:migrate\` script when a database is available.
 2. Add a domain interface under \`src/<resource>/domain/models\`. Domain models must be interfaces, not classes. Keep them independent of Prisma and HTTP concerns.
 3. Define the persistence contract under \`application/ports\` and its service identifier under \`application/models\`.
 4. Name the Prisma row type under \`adapter/prisma/models\` (\`export type Prisma<Model> = Scalars<Models.public_<Model>>\`). Implement the Prisma adapter and a builder that maps Prisma records to the domain model. Keep database names such as \`created_at\` behind this boundary.

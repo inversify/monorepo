@@ -21,7 +21,9 @@ describe(generateAddResourceSkillSource, () => {
       );
       expect(result).toContain('findOne(query)');
       expect(result).toContain('prisma/contract.prisma');
-      expect(result).toContain('prisma migration plan --name <change>');
+      expect(result).toContain(
+        'prisma migration plan --name <change> --from <latest migration>',
+      );
       expect(result).toContain("CreateInput<Contract, '<Model>'>");
       expect(result).toContain('optionalFilters({ ... })');
       expect(result).toContain('does not hardcode soft-delete filters');
@@ -53,7 +55,9 @@ describe(generateAddResourceSkillSource, () => {
       );
       expect(result).toContain('findOne(query)');
       expect(result).toContain('prisma/contract.prisma');
-      expect(result).toContain('prisma migration plan --name <change>');
+      expect(result).toContain(
+        'prisma migration plan --name <change> --from <latest migration>',
+      );
       expect(result).toContain("CreateInput<Contract, '<Model>'>");
       expect(result).toContain('optionalFilters({ ... })');
       expect(result).toContain('does not hardcode soft-delete filters');

@@ -118,6 +118,29 @@ const readCapturedParamsAfterAwait: () => ParameterDecorator =
       },
     );
 
+const readCapturedParamsErrorAfterAwait: () => ParameterDecorator =
+  (): ParameterDecorator =>
+    createCustomParameterDecorator(
+      async (
+        request: HttpRequest,
+        _response: HttpResponse,
+        options: CustomParameterDecoratorHandlerOptions<
+          HttpRequest,
+          HttpResponse
+        >,
+      ): Promise<string | undefined> => {
+        await Promise.resolve();
+
+        try {
+          options.getParams(request);
+
+          return undefined;
+        } catch (error: unknown) {
+          return (error as Error).message;
+        }
+      },
+    );
+
 const readCapturedValuesAfterAwait: () => ParameterDecorator =
   (): ParameterDecorator =>
     createCustomParameterDecorator(
@@ -247,6 +270,17 @@ describe(CaptureRequestValues, () => {
         ): Promise<Record<string, string>> {
           return params;
         }
+
+        @CaptureRequestValues({
+          params: ['userId'],
+        })
+        @Get('/:userId/partial')
+        public async getPartial(
+          @readCapturedParamsErrorAfterAwait()
+          errorMessage: string | undefined,
+        ): Promise<Record<string, string | undefined>> {
+          return { errorMessage };
+        }
       }
 
       const container: Container = new Container();
@@ -273,6 +307,23 @@ describe(CaptureRequestValues, () => {
         await expect(response.json()).resolves.toStrictEqual({
           storeId: 'store-1',
           userId: 'user-1',
+        });
+      });
+    });
+
+    describe('when sending a request to a route that does not capture every route param', () => {
+      let response: Response;
+
+      beforeAll(async () => {
+        response = await fetch(
+          `http://${server.host}:${server.port.toString()}/stores/store-1/users/user-1/partial`,
+        );
+      });
+
+      it('should throw an error with the missing route params', async () => {
+        await expect(response.json()).resolves.toStrictEqual({
+          errorMessage:
+            'Unable to get all route parameters, missing: storeId. If the route uses @CaptureRequestValues(), include every route parameter in its "params" option.',
         });
       });
     });
