@@ -43,9 +43,8 @@ Recipe (CLI args / prompts)
           │     └─ generateAddResourceSkillSource(apiStyle) → .agents and .claude
           │
           ├─ generateIndexSource() → src/index.ts
-          ├─ generatePnpmWorkspaceSource(createPnpmWorkspaceSourceModel(adapter, apiStyle))
+          ├─ generatePnpmWorkspaceSource(createPnpmWorkspaceSourceModel(adapter))
           │     └─ pnpm only; allowBuilds + adapter knobs (e.g. blockExoticSubdeps)
-          │     └─ schema-first adds esbuild (tsx)
           ├─ generateYarnRcSource() → .yarnrc.yml
           │     └─ yarn only; enableScripts: false, nodeLinker: node-modules
           │     └─ package.json dependenciesMeta from createYarnRcSourceModel(adapter, dbAdapter, apiStyle)
@@ -105,7 +104,7 @@ Scaffolded apps must **not** receive every possible dependency. Versions live in
 `src/dependencies/models/HttpAdapterDependencySpecs.ts` and `ApiStyleDependencySpecs.ts`:
 
 - `BASE_DEPENDENCY_NAMES` / `BASE_DEV_DEPENDENCY_NAMES` — always installed
-- `BASE_BUILT_DEPENDENCY_NAMES` / `HTTP_ADAPTER_DEPENDENCY_SPECS` / `DB_ADAPTER_DEPENDENCY_SPECS` / `API_STYLE_DEPENDENCY_SPECS` — per-adapter or per-API-style package **names** only; optional `builtDependencies` lists packages that need install-time scripts (Yarn `package.json` `dependenciesMeta.built`; also pnpm `allowBuilds`). Schema-first allow-lists `esbuild` because `tsx` needs it.
+- `BASE_BUILT_DEPENDENCY_NAMES` / `HTTP_ADAPTER_DEPENDENCY_SPECS` / `DB_ADAPTER_DEPENDENCY_SPECS` / `API_STYLE_DEPENDENCY_SPECS` — per-adapter or per-API-style package **names** only; optional `builtDependencies` lists packages that need install-time scripts (Yarn `package.json` `dependenciesMeta.built`; also pnpm `allowBuilds`). `esbuild` is allow-listed for the Prisma 8 CLI and, in schema-first apps, for `tsx`.
 
 `composeScaffoldDependencies(catalog, httpAdapter, dbAdapter, apiStyle)` picks catalog versions for base + selected HTTP adapter, DB adapter, and API style only. Schema-first adds `@inversifyjs/open-api-2-typescript` and `tsx`.
 
@@ -133,8 +132,8 @@ Copied (sometimes renamed) into the target app:
 | `oxfmt.config.ts.template` | `oxfmt.config.ts` | Same rename pattern. Re-exports `@inversifyjs/foundation-oxfmt-config` |
 | `.env.example` | `.env.example` / `.env` | Includes `DATABASE_URL` for Postgres, `LOG_LEVELS`, and optional `DEV_PROFILER_ENABLED` (default `false`) |
 | `docker-compose.yml` | `docker-compose.yml` | PostgreSQL service |
-| `prisma.config.ts.template` | `prisma.config.ts` | Prisma 7 config (`prisma/config`) |
-| `prisma/` | `prisma/` | Schema, Todo model, initial migration |
+| `prisma.config.ts.template` | `prisma.config.ts` | Prisma 8 config (`prisma/config` and `@prisma/orm-postgres/config`) |
+| `prisma/` | `prisma/` | `contract.prisma` with the Todo model, initial migration, its contract snapshot and the `db` ref |
 | _(none — generated)_ | `.agents/skills/add-resource/SKILL.md` and `.claude/skills/add-resource/SKILL.md` | `generateAddResourceSkillSource(apiStyle)` writes the matching recipe skill to both discovery locations |
 | `package.json` | _(not copied)_ | Catalog only |
 | `package-managers.json` | _(not copied)_ | npm / pnpm catalog only |
@@ -145,14 +144,16 @@ Two API recipes:
 - **Code first** (default, `--apiStyle code-first`): OpenAPI models are decorated TypeScript classes. Controllers and builders use those classes as types and `toSchema(Class)`. No `openapi-2-typescript`, no `src/generated/api`.
 - **Schema first** (`--apiStyle schema-first`): models are JSON Schema objects (`TodoSchemaV1.ts` exporting `todoSchemaV1: OpenApi3Dot2SchemaObject`). `provideOpenApi` seeds them as `components.schemas`. Controllers `$ref` `#/components/schemas/<Name>` and import TypeScript types from `src/generated/api`. The chicken-and-egg cycle is solved by scaffolding explicit object type aliases for the stock schemas, then `generate:api` (`new Container()` + `provideOpenApi` + `transformOpenApiToTypeScript`, formatted with `oxfmt`) overwrites them without loading runtime app config. Aliases are not `any`, because type-aware oxlint ignores `src/generated/**` and would still flag `any` at controller use sites. Builders serialize domain `Date` values to ISO strings.
 
-Prisma uses the `prisma-client` generator (`output = "../src/generated/prisma"`, ESM + `.ts` sources with `.js` import extensions) so `tsc` emits the client into `dist/generated/prisma`. Gitignore only `src/generated/prisma/` so schema-first API stubs can be committed. Scripts: code-first `build` is `prisma generate && tsc`; schema-first `build` is `prisma generate && tsx src/app/scripts/generateApiTypes.ts && tsc` plus `generate:api`. Import `PrismaClient` from `generated/prisma/client.js`.
+Prisma 8 has no generated client. `prisma contract emit` reads `prisma/contract.prisma` and writes `contract.json` and `contract.d.ts` to `src/generated/prisma`. `initializeContainer.ts` imports `contract.json` (hence `module: ESNext` and `resolveJsonModule` in the template `tsconfig.json`), so `tsc` copies it into `dist/generated/prisma`. Gitignore only `src/generated/prisma/` so schema-first API stubs can be committed. Scripts: code-first `build` is `prisma contract emit && tsc`; schema-first `build` is `prisma contract emit && tsx src/app/scripts/generateApiTypes.ts && tsc` plus `generate:api`. `db:migrate` emits the contract first, because `prisma db migrate` needs it and a fresh clone does not have it. Import `Contract` and `Models` from `generated/prisma/contract.d.js`.
+
+The files under `templates/base/prisma/migrations` are generated. When `contract.prisma` changes, scaffold an app, delete its `prisma/migrations`, run `prisma contract emit`, `prisma migration plan --name init` and `prisma db migrate` on an empty database, and copy the resulting `prisma/migrations` back. The `db` ref (`app/refs/db.json`) must be included: `prisma migration plan` starts from it, and without it the first migration of a user would create the `Todo` table again.
 
 Generated (not copied from templates):
 
 | Generated path | Source |
 |---|---|
 | `src/index.ts` | `generateIndexSource()` — top-level `await bootstrap()` |
-| `pnpm-workspace.yaml` | `generatePnpmWorkspaceSource(createPnpmWorkspaceSourceModel(adapter, apiStyle))` — **pnpm only**; `allowBuilds` + adapter knobs |
+| `pnpm-workspace.yaml` | `generatePnpmWorkspaceSource(createPnpmWorkspaceSourceModel(adapter))` — **pnpm only**; `allowBuilds` + adapter knobs |
 | `.yarnrc.yml` | `generateYarnRcSource()` — **yarn only**; `enableScripts: false`, `nodeLinker: node-modules`. Selected `builtDependencies` go in generated `package.json` `dependenciesMeta` (Yarn rejects that field in `.yarnrc.yml`) |
 | `src/app/scripts/initializeContainer.ts` | `generateInitializeContainerSource(createInitializeContainerSourceModel(dbAdapter))` — exported `initializeContainer` |
 | `src/app/scripts/provideOpenApi.ts` | `generateProvideOpenApiSource(createProvideOpenApiSourceModel(apiStyle))` — builds `SwaggerUiProvider` and calls `provide(container)`; schema-first seeds `components.schemas` |
@@ -188,7 +189,8 @@ Generated (not copied from templates):
 | `src/todo/api/models/UpdateTodoV1RequestBodySchema.ts` | schema-first: update-todo JSON Schema |
 | `src/todo/api/builders/TodoV1FromTodoBuilder.ts` | Maps domain `Todo` to `TodoV1` |
 | `src/todo/api/controllers/TodoController.ts` | `generateTodoControllerSource(createTodoControllerSourceModel(adapter))` — `GET /v1/todos`, `GET /v1/todos/:id`, `POST /v1/todos`, `PATCH /v1/todos/:id`, `DELETE /v1/todos/:id`; uwebsockets adds `@CaptureRequestValues` on POST and PATCH so `@ValidatedBody` can still read method/url/headers/(params) after the body is consumed, and `@SetHeader('Content-Type', 'application/json')` on JSON replies |
-| `src/todo/adapter/prisma/adapters/PrismaTodoPersistenceAdapter.ts` | Prisma port adapter; types create/update/where with generated Prisma types; maps query `deletedAt` and writes `deleted_at` on delete |
+| `src/todo/adapter/prisma/adapters/PrismaTodoPersistenceAdapter.ts` | Prisma port adapter; types create/update values with `CreateInput` / `ScalarUpdateInput` and filters with `optionalFilters`; maps query `deletedAt` and writes `deleted_at` on delete |
+| `src/todo/adapter/prisma/models/PrismaTodo.ts` | Names the row type of the Prisma `Todo` model |
 | `src/todo/adapter/prisma/builders/TodoFromPrismaTodoBuilder.ts` | Maps Prisma `Todo` to domain `Todo` |
 | `src/todo/adapter/inversify/containerModules/TodoContainerModule.ts` | Binds use case handlers, controller, and `TodoV1FromTodoBuilder` |
 | `src/todo/adapter/inversify/containerModules/TodoPrismaContainerModule.ts` | Binds port → Prisma adapter and `TodoFromPrismaTodoBuilder` |
@@ -211,11 +213,11 @@ Variable TypeScript (decorators, DI wiring, adapters) and recipe-specific config
 
 `pnpm-workspace.yaml` generation (pnpm only):
 
-- Model factory: `createPnpmWorkspaceSourceModel(httpAdapter, apiStyle)`
+- Model factory: `createPnpmWorkspaceSourceModel(httpAdapter)`
 - Model: `PnpmWorkspaceSourceModel` (`allowBuilds`, optional `blockExoticSubdeps`, …)
 - Printer: `generatePnpmWorkspaceSource()` → `pnpm-workspace.yaml`
 - uwebsockets sets `blockExoticSubdeps: false` so git-hosted `uWebSockets.js` can install under pnpm 11+
-- Base `allowBuilds` includes Prisma packages (pnpm 10+ ignores blocked build scripts)
+- Base `allowBuilds` includes `esbuild` (Prisma 8 CLI, `tsx`) and the Prisma 7 packages and `better-sqlite3` required by `@inversifyjs/http-insights`. pnpm 11+ fails the install when a build script is not listed
 
 Container initialization generation:
 
@@ -258,11 +260,12 @@ Generated app scripts always include:
 
 `@inversifyjs/logger` and `winston` are base dependencies (ConsoleLogger factory bound from `LOG_LEVELS`).
 `@inversifyjs/http-core` is a base dependency (for `@Controller` / `@Get` / `@Post` on scaffolded controllers).
-`@inversifyjs/http-insights` is a base dependency. Bootstrap loads it only when `DEV_PROFILER_ENABLED` is true. pnpm `allowBuilds` and Yarn `dependenciesMeta` allow `better-sqlite3`, the native addon that package imports.
+`@inversifyjs/http-insights` is a base dependency. It still runs on Prisma 7 with its own SQLite database, so scaffolded apps install both Prisma versions. Bootstrap loads it only when `DEV_PROFILER_ENABLED` is true. pnpm `allowBuilds` and Yarn `dependenciesMeta` allow `better-sqlite3`, the native addon that package imports.
 `@inversifyjs/http-open-api` is a base dependency (OpenAPI 3.2 decorators + `SwaggerUiProvider` via `/v3Dot2`).
 `@inversifyjs/open-api-types` is a base dependency. Code-first `toSchema()` callbacks and schema-first JSON schemas need `OpenApi3Dot2SchemaObject` installed directly, because published `@inversifyjs/http-open-api` lists that package as a devDependency.
 `@inversifyjs/open-api-validation`, `@inversifyjs/http-validation`, `ajv`, and `ajv-formats` are base dependencies (OpenAPI-driven request validation; pipe from `/v3Dot2`).
-`@inversifyjs/prisma` is a DB-adapter dependency (binds `PrismaClient` via `PrismaContainerModule`).
+`reflect-metadata` is a base dependency. It is a peer dependency of `@inversifyjs/container`, and Yarn does not install peers, so apps crash at startup without it.
+`@inversifyjs/prisma` is a DB-adapter dependency (binds the Prisma client via `PrismaContainerModule`).
 
 Scaffolded TypeScript 7 config extends `@inversifyjs/foundation-typescript-config/tsconfig.base.esm.json` (which enables `experimentalDecorators`) and sets `emitDecoratorMetadata` (required by `@inversifyjs/http-open-api` schema inference). Tooling matches other monorepo packages: `oxfmt`, `oxlint`, `oxlint-tsgolint`, and the foundation oxc configs. Generated `package.json` scripts are `oxfmt --write ./src` and `oxlint ./src`.
 
@@ -315,13 +318,14 @@ src/todo/
   api/models/UpdateTodoV1RequestBodySchema.ts       # schema-first
   adapter/prisma/adapters/PrismaTodoPersistenceAdapter.ts
   adapter/prisma/builders/TodoFromPrismaTodoBuilder.ts
+  adapter/prisma/models/PrismaTodo.ts
   adapter/inversify/containerModules/TodoContainerModule.ts
   adapter/inversify/containerModules/TodoPrismaContainerModule.ts
 ```
 
 Domain models (`Status`, `Todo`, and any resource added later) must be interfaces, not classes.
 
-`TodoPersistencePort` keeps HTTP and application code independent of Prisma so future DB adapters can bind a different implementation. Lookups use `findOne(query)` (not `findById`). Use case handlers own flow such as `deletedAt: null` and return domain data (`Todo | undefined` when missing). Controllers map HTTP to handler input, map `undefined` to `NotFoundHttpResponse`, and map domain values to versioned API models. The Prisma adapter maps handler queries to generated `Prisma.TodoWhereInput` / `Prisma.TodoCreateInput` / `Prisma.TodoUpdateInput` values instead of anonymous object types.
+`TodoPersistencePort` keeps HTTP and application code independent of Prisma so future DB adapters can bind a different implementation. Lookups use `findOne(query)` (not `findById`). Use case handlers own flow such as `deletedAt: null` and return domain data (`Todo | undefined` when missing). Controllers map HTTP to handler input, map `undefined` to `NotFoundHttpResponse`, and map domain values to versioned API models. The Prisma adapter maps handler queries to `optionalFilters`, because Prisma 8 rejects `undefined` in `where`, and types its values with `CreateInput` / `ScalarUpdateInput` instead of anonymous object types.
 
 ## Post-scaffold pipeline
 
@@ -409,6 +413,7 @@ node packages/framework/http/tools/create-http/bin/create-inversify-http.js /tmp
 ## Important constraints
 
 - Generated apps use **published** versions (`5.4.8`, etc.), never `workspace:*`
+- Catalog versions must satisfy the peer ranges of the **published** foundation configs, or `npm install` fails with `ERESOLVE` (pnpm and Yarn only warn). `@inversifyjs/foundation-oxfmt-config@0.2.1` only accepts `oxfmt` `0.80.x`, so Renovate holds the catalog `oxfmt` there. Drop that rule in `.github/renovate.json` once the catalog has a later config version, which accepts any `0.x` from `0.80.0`
 - Express scaffold targets **Express 5** (`@inversifyjs/http-express`), not express-v4
 - uWebSockets uses GitHub dependency: `github:uNetworking/uWebSockets.js#v…`
 - Hono Node hosting needs `@hono/node-server` in addition to `hono`

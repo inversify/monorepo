@@ -31,6 +31,9 @@ describe(createYarnRcSourceModel, () => {
             'better-sqlite3': {
               built: true,
             },
+            esbuild: {
+              built: true,
+            },
             prisma: {
               built: true,
             },
@@ -62,6 +65,9 @@ describe(createYarnRcSourceModel, () => {
               built: true,
             },
             'better-sqlite3': {
+              built: true,
+            },
+            esbuild: {
               built: true,
             },
             prisma: {

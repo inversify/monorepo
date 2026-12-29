@@ -10,6 +10,7 @@ import { generateListTodosUseCaseHandlerSource } from '../generation/calculation
 import { generatePaginatedTodosV1ResponseSchemaSource } from '../generation/calculations/generatePaginatedTodosV1ResponseSchemaSource.js';
 import { generatePaginatedTodosV1ResponseSource } from '../generation/calculations/generatePaginatedTodosV1ResponseSource.js';
 import { generatePrismaTodoPersistenceAdapterSource } from '../generation/calculations/generatePrismaTodoPersistenceAdapterSource.js';
+import { generatePrismaTodoSource } from '../generation/calculations/generatePrismaTodoSource.js';
 import { generateTodoContainerModuleSource } from '../generation/calculations/generateTodoContainerModuleSource.js';
 import { generateTodoControllerSource } from '../generation/calculations/generateTodoControllerSource.js';
 import { generateTodoDomainModelSource } from '../generation/calculations/generateTodoDomainModelSource.js';
@@ -61,6 +62,7 @@ const TODO_SHARED_SOURCE_FILES: ReadonlyArray<readonly [string, () => string]> =
       'src/todo/adapter/prisma/adapters/PrismaTodoPersistenceAdapter.ts',
       generatePrismaTodoPersistenceAdapterSource,
     ],
+    ['src/todo/adapter/prisma/models/PrismaTodo.ts', generatePrismaTodoSource],
     [
       'src/todo/adapter/prisma/builders/TodoFromPrismaTodoBuilder.ts',
       generateTodoFromPrismaTodoBuilderSource,

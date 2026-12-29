@@ -1,26 +1,32 @@
 // Begin-example
 import { injectPrismaClient, PrismaContainerModule } from '@inversifyjs/prisma';
-import { PrismaPg } from '@prisma/adapter-pg';
+import { type Scalars } from '@prisma/orm-postgres/components/runtime';
+import postgres, { type PostgresClient } from '@prisma/orm-postgres/runtime';
+import { contractFromJson } from '@prisma/orm-postgres/static';
 import { Container, injectable } from 'inversify';
 
-import { PrismaClient, type User } from '../../generated/prisma/index.js';
+import {
+  type Contract,
+  type Models,
+} from '../../generated/prisma/contract.d.js';
+import contractJson from '../../generated/prisma/contract.json' with { type: 'json' };
+
+export type User = Scalars<Models.public_User>;
 
 @injectable()
 export class UserService {
   constructor(
     @injectPrismaClient
-    private readonly prismaClient: PrismaClient,
+    private readonly prismaClient: PostgresClient<Contract>,
   ) {}
 
   public async createUser(
     email: string,
     name: string | null = null,
   ): Promise<User> {
-    return this.prismaClient.user.create({
-      data: {
-        email,
-        name,
-      },
+    return this.prismaClient.orm.public.User.create({
+      email,
+      name,
     });
   }
 }
@@ -30,15 +36,18 @@ export async function bootstrap(): Promise<UserService> {
 
   container.load(
     new PrismaContainerModule({
-      adapter: {
-        build: (options: { connectionString: string }) => new PrismaPg(options),
+      client: {
+        build: (options: { url: string }): PostgresClient<Contract> =>
+          postgres({
+            contract: contractFromJson<Contract>(contractJson),
+            url: options.url,
+          }),
       },
       options: {
         value: {
-          connectionString: process.env['DATABASE_URL'] as string,
+          url: process.env['DATABASE_URL'] as string,
         },
       },
-      PrismaClient,
     }),
   );
 

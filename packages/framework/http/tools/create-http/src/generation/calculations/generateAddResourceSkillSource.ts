@@ -7,7 +7,7 @@ description: Add a complete persistence-backed HTTP resource to an app generated
 
 # Add a resource
 
-Treat \`src/todo\`, \`src/app/scripts/initializeContainer.ts\`, \`src/app/scripts/bootstrap.ts\`, and \`prisma/schema.prisma\` as the working reference. Preserve the generated app's hexagonal boundaries and local naming conventions instead of introducing a second architecture.
+Treat \`src/todo\`, \`src/app/scripts/initializeContainer.ts\`, \`src/app/scripts/bootstrap.ts\`, and \`prisma/contract.prisma\` as the working reference. Preserve the generated app's hexagonal boundaries and local naming conventions instead of introducing a second architecture.
 
 ## Establish the contract
 
@@ -22,10 +22,10 @@ Ask a focused question only when a missing choice would materially change the pu
 
 ## Implement the vertical slice
 
-1. Update \`prisma/schema.prisma\`. Create a new migration when a database-backed migration command is available. Never rewrite an existing migration and never invent migration SQL when the database is unavailable.
+1. Update \`prisma/contract.prisma\`. Run the \`db:generate\` script, then plan the migration with \`prisma migration plan --name <change>\`. Planning does not need a database. Never rewrite an existing migration and never write migration files by hand. Apply it with the \`db:migrate\` script when a database is available.
 2. Add a domain interface under \`src/<resource>/domain/models\`. Domain models must be interfaces, not classes. Keep them independent of Prisma and HTTP concerns.
 3. Define the persistence contract under \`application/ports\` and its service identifier under \`application/models\`.
-4. Implement the Prisma adapter and a builder that maps Prisma records to the domain model. Keep database names such as \`created_at\` behind this boundary.
+4. Name the Prisma row type under \`adapter/prisma/models\` (\`export type Prisma<Model> = Scalars<Models.public_<Model>>\`). Implement the Prisma adapter and a builder that maps Prisma records to the domain model. Keep database names such as \`created_at\` behind this boundary.
 5. Add one use case handler per operation under \`application/handlers\`. Implement \`Handler<TInput, TOutput>\` from \`src/common/domain/modules/Handler.ts\`. Colocate the handler input type in the same file. Async work is \`Handler<TInput, Promise<TOutput>>\`. Return domain data; use \`T | undefined\` for missing resources. Do not accept HTTP request models as handler input.
 6. Add request and response API models with the OpenAPI 3.2 schema decorators used by the Todo resource. Do not expose generated Prisma types from the API.
 7. Add a domain-to-API builder and controller. Controllers map HTTP to handler input, call \`handle\`, map \`undefined\` to the existing not-found response, and map domain values to versioned API models. Use validated request decorators and explicit OpenAPI operation metadata.
@@ -38,10 +38,12 @@ Ask a focused question only when a missing choice would materially change the pu
 - Keep \`.js\` extensions in TypeScript import specifiers.
 - Domain models must be interfaces, not classes.
 - Prisma columns are snake_case (\`created_at\`, \`order_number\`, \`price_cents\`). Todo only uses single-word columns (\`title\`, \`completed\`); do not copy that as camelCase in Prisma (\`priceCents\`). Map snake_case columns to camelCase in the domain and API layers.
+- Follow the Todo contract for common fields: \`Uuid @id @onCreate(uuid())\` identifiers, \`temporal.CreatedAt\` and \`temporal.UpdatedAt\` timestamps. Foreign keys to those identifiers are \`Uuid\` fields.
 - Put owned child records in the same resource folder as the aggregate root.
 - Match the Todo resource's pagination and soft-delete behavior when those features are requested. Use case handlers pass filters such as \`deletedAt: null\` in persistence queries; the Prisma adapter maps them and does not hardcode soft-delete filters.
 - Persistence ports expose \`findOne(query)\` rather than \`findById(id)\`. Use the same query type for delete and update.
-- Type Prisma create, update, and where objects with generated Prisma types (\`Prisma.<Model>CreateInput\`, \`Prisma.<Model>UpdateInput\`, \`Prisma.<Model>WhereInput\`). Do not use anonymous object types for those values.
+- Query models through \`prismaClient.orm.public.<Model>\`. Type create and update values with \`CreateInput<Contract, '<Model>'>\` and \`ScalarUpdateInput<Contract, '<Model>'>\` from \`@prisma/orm-postgres/orm-client\`. Do not use anonymous object types for those values.
+- Prisma rejects \`undefined\` in \`where\`. Pass optional filters with \`.with(optionalFilters({ ... }))\`, which skips \`undefined\` values and keeps \`null\` ones.
 - Do not inject persistence ports into controllers. Controllers depend on use case handlers.
 - Use API builders to map domain values to versioned response models.
 - Keep HTTP decorators and request models out of domain and application layers.
@@ -51,7 +53,7 @@ Ask a focused question only when a missing choice would materially change the pu
 
 ## Validate
 
-Format the changed files, regenerate the Prisma client, then run the project's build and lint commands. Run existing tests when present. Report the migration status and any validation that could not run, along with the concrete reason.
+Format the changed files, emit the Prisma contract with \`db:generate\`, then run the project's build and lint commands. Run existing tests when present. Report the migration status and any validation that could not run, along with the concrete reason.
 `;
 
 const SCHEMA_FIRST_ADD_RESOURCE_SKILL_SOURCE: string = `---
@@ -61,7 +63,7 @@ description: Add a complete persistence-backed HTTP resource to an app generated
 
 # Add a resource
 
-Treat \`src/todo\`, \`src/app/scripts/initializeContainer.ts\`, \`src/app/scripts/provideOpenApi.ts\`, \`src/app/scripts/generateApiTypes.ts\`, \`src/generated/api/index.ts\`, and \`prisma/schema.prisma\` as the working reference. Preserve the generated app's hexagonal boundaries and local naming conventions instead of introducing a second architecture.
+Treat \`src/todo\`, \`src/app/scripts/initializeContainer.ts\`, \`src/app/scripts/provideOpenApi.ts\`, \`src/app/scripts/generateApiTypes.ts\`, \`src/generated/api/index.ts\`, and \`prisma/contract.prisma\` as the working reference. Preserve the generated app's hexagonal boundaries and local naming conventions instead of introducing a second architecture.
 
 This app is schema first. API models are JSON Schema objects registered on \`SwaggerUiProvider\`. TypeScript types are generated into \`src/generated/api\`. Do not add \`@OasSchema\` classes or call \`toSchema(Class)\`.
 
@@ -78,10 +80,10 @@ Ask a focused question only when a missing choice would materially change the pu
 
 ## Implement the vertical slice
 
-1. Update \`prisma/schema.prisma\`. Create a new migration when a database-backed migration command is available. Never rewrite an existing migration and never invent migration SQL when the database is unavailable.
+1. Update \`prisma/contract.prisma\`. Run the \`db:generate\` script, then plan the migration with \`prisma migration plan --name <change>\`. Planning does not need a database. Never rewrite an existing migration and never write migration files by hand. Apply it with the \`db:migrate\` script when a database is available.
 2. Add a domain interface under \`src/<resource>/domain/models\`. Domain models must be interfaces, not classes. Keep them independent of Prisma and HTTP concerns.
 3. Define the persistence contract under \`application/ports\` and its service identifier under \`application/models\`.
-4. Implement the Prisma adapter and a builder that maps Prisma records to the domain model. Keep database names such as \`created_at\` behind this boundary.
+4. Name the Prisma row type under \`adapter/prisma/models\` (\`export type Prisma<Model> = Scalars<Models.public_<Model>>\`). Implement the Prisma adapter and a builder that maps Prisma records to the domain model. Keep database names such as \`created_at\` behind this boundary.
 5. Add one use case handler per operation under \`application/handlers\`. Implement \`Handler<TInput, TOutput>\` from \`src/common/domain/modules/Handler.ts\`. Colocate the handler input type in the same file. Async work is \`Handler<TInput, Promise<TOutput>>\`. Return domain data; use \`T | undefined\` for missing resources. Do not accept HTTP request models as handler input.
 6. Add request and response JSON schemas under \`src/<resource>/api/models\` (for example \`ProductSchemaV1.ts\` exporting \`productSchemaV1\`). Type each schema as \`OpenApi3Dot2SchemaObject\` from \`@inversifyjs/open-api-types/v3Dot2\` so \`type\` literals are not widened to \`string\`. Register each named schema on \`SwaggerUiProvider\` in \`src/app/scripts/provideOpenApi.ts\` as \`components.schemas.<Name>\`.
 7. Import API types from \`../../../generated/api/index.js\` in controllers and API builders. Until \`generate:api\` replaces \`src/generated/api/index.ts\`, add an explicit object type alias for each new schema. Do not alias it to \`any\`; type-aware oxlint rejects that at use sites. Document operations with \`$ref: '#/components/schemas/<Name>'\`. Map domain \`Date\` values to ISO strings in API builders because generated date-time fields are strings.
@@ -95,10 +97,12 @@ Ask a focused question only when a missing choice would materially change the pu
 - Keep \`.js\` extensions in TypeScript import specifiers.
 - Domain models must be interfaces, not classes.
 - Prisma columns are snake_case (\`created_at\`, \`order_number\`, \`price_cents\`). Todo only uses single-word columns (\`title\`, \`completed\`); do not copy that as camelCase in Prisma (\`priceCents\`). Map snake_case columns to camelCase in the domain and API layers.
+- Follow the Todo contract for common fields: \`Uuid @id @onCreate(uuid())\` identifiers, \`temporal.CreatedAt\` and \`temporal.UpdatedAt\` timestamps. Foreign keys to those identifiers are \`Uuid\` fields.
 - Put owned child records in the same resource folder as the aggregate root.
 - Match the Todo resource's pagination and soft-delete behavior when those features are requested. Use case handlers pass filters such as \`deletedAt: null\` in persistence queries; the Prisma adapter maps them and does not hardcode soft-delete filters.
 - Persistence ports expose \`findOne(query)\` rather than \`findById(id)\`. Use the same query type for delete and update.
-- Type Prisma create, update, and where objects with generated Prisma types (\`Prisma.<Model>CreateInput\`, \`Prisma.<Model>UpdateInput\`, \`Prisma.<Model>WhereInput\`). Do not use anonymous object types for those values.
+- Query models through \`prismaClient.orm.public.<Model>\`. Type create and update values with \`CreateInput<Contract, '<Model>'>\` and \`ScalarUpdateInput<Contract, '<Model>'>\` from \`@prisma/orm-postgres/orm-client\`. Do not use anonymous object types for those values.
+- Prisma rejects \`undefined\` in \`where\`. Pass optional filters with \`.with(optionalFilters({ ... }))\`, which skips \`undefined\` values and keeps \`null\` ones.
 - Do not inject persistence ports into controllers. Controllers depend on use case handlers.
 - Use API builders to map domain values to generated response types.
 - Keep HTTP decorators and request types out of domain and application layers.
@@ -110,7 +114,7 @@ Ask a focused question only when a missing choice would materially change the pu
 
 ## Validate
 
-Format the changed files, regenerate the Prisma client, run \`generate:api\`, then run the project's build and lint commands. Run existing tests when present. Report the migration status and any validation that could not run, along with the concrete reason.
+Format the changed files, emit the Prisma contract with \`db:generate\`, run \`generate:api\`, then run the project's build and lint commands. Run existing tests when present. Report the migration status and any validation that could not run, along with the concrete reason.
 `;
 
 export function generateAddResourceSkillSource(apiStyle: ApiStyle): string {

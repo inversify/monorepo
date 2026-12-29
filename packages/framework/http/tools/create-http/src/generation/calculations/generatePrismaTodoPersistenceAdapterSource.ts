@@ -1,12 +1,15 @@
 export function generatePrismaTodoPersistenceAdapterSource(): string {
   return `import { injectPrismaClient } from '@inversifyjs/prisma';
+import {
+  type CreateInput,
+  optionalFilters,
+  type OptionalFilters,
+  type ScalarUpdateInput,
+} from '@prisma/orm-postgres/orm-client';
+import { type PostgresClient } from '@prisma/orm-postgres/runtime';
 import { inject, injectable } from 'inversify';
 
-import {
-  Prisma,
-  type PrismaClient,
-  type Todo as PrismaTodo,
-} from '../../../../generated/prisma/client.js';
+import { type Contract } from '../../../../generated/prisma/contract.d.js';
 import {
   type CreateTodoData,
   type FindTodoQuery,
@@ -17,14 +20,20 @@ import {
 } from '../../../application/ports/TodoPersistencePort.js';
 import { type Todo } from '../../../domain/models/Todo.js';
 import { TodoFromPrismaTodoBuilder } from '../builders/TodoFromPrismaTodoBuilder.js';
+import { type PrismaTodo } from '../models/PrismaTodo.js';
+
+interface PrismaTodoFilters {
+  deleted_at: Date | null | undefined;
+  id: string | undefined;
+}
 
 @injectable()
 export class PrismaTodoPersistenceAdapter implements TodoPersistencePort {
-  readonly #prismaClient: PrismaClient;
+  readonly #prismaClient: PostgresClient<Contract>;
   readonly #todoFromPrismaTodoBuilder: TodoFromPrismaTodoBuilder;
 
   constructor(
-    @injectPrismaClient prismaClient: PrismaClient,
+    @injectPrismaClient prismaClient: PostgresClient<Contract>,
     @inject(TodoFromPrismaTodoBuilder)
     todoFromPrismaTodoBuilder: TodoFromPrismaTodoBuilder,
   ) {
@@ -33,82 +42,44 @@ export class PrismaTodoPersistenceAdapter implements TodoPersistencePort {
   }
 
   public async create(data: CreateTodoData): Promise<Todo> {
-    const createData: Prisma.TodoCreateInput = {
+    const createInput: CreateInput<Contract, 'Todo'> = {
       description: data.description,
       title: data.title,
     };
 
-    const prismaTodo: PrismaTodo = await this.#prismaClient.todo.create({
-      data: createData,
-    });
+    const prismaTodo: PrismaTodo =
+      await this.#prismaClient.orm.public.Todo.create(createInput);
 
     return this.#todoFromPrismaTodoBuilder.build(prismaTodo);
   }
 
   public async delete(query: FindTodoQuery): Promise<Todo | undefined> {
-    const prismaTodo: PrismaTodo | undefined =
-      await this.#findPrismaTodo(query);
-
-    if (prismaTodo === undefined) {
-      return undefined;
-    }
-
-    const deleteData: Prisma.TodoUpdateInput = {
-      deleted_at: new Date(),
-    };
-
-    try {
-      const deletedPrismaTodo: PrismaTodo = await this.#prismaClient.todo.update(
-        {
-          data: deleteData,
-          where: {
-            id: prismaTodo.id,
-          },
-        },
-      );
-
-      return this.#todoFromPrismaTodoBuilder.build(deletedPrismaTodo);
-    } catch (error: unknown) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === 'P2025'
-      ) {
-        return undefined;
-      }
-
-      throw error;
-    }
+    return this.#updateOne(query, { deleted_at: new Date() });
   }
 
   public async findOne(query: FindTodoQuery): Promise<Todo | undefined> {
-    const prismaTodo: PrismaTodo | undefined =
-      await this.#findPrismaTodo(query);
+    const prismaTodo: PrismaTodo | null = await this.#findPrismaTodo(query);
 
-    if (prismaTodo === undefined) {
-      return undefined;
-    }
-
-    return this.#todoFromPrismaTodoBuilder.build(prismaTodo);
+    return this.#buildOptionalTodo(prismaTodo);
   }
 
   public async findMany(query: FindTodosQuery): Promise<FindTodosResult> {
-    const where: Prisma.TodoWhereInput = this.#toTodoWhereInput(query);
+    const filters: OptionalFilters<PrismaTodoFilters> =
+      this.#toTodoFilters(query);
 
-    const [prismaTodos, totalItems]: [PrismaTodo[], number] = await Promise.all(
-      [
-        this.#prismaClient.todo.findMany({
-          orderBy: {
-            created_at: 'desc',
-          },
-          skip: (query.page - 1) * query.pageSize,
-          take: query.pageSize,
-          where,
-        }),
-        this.#prismaClient.todo.count({
-          where,
-        }),
-      ],
-    );
+    const [prismaTodos, { totalItems }]: [
+      PrismaTodo[],
+      { totalItems: number },
+    ] = await Promise.all([
+      this.#prismaClient.orm.public.Todo.with(filters)
+        .orderBy((todo) => todo.created_at.desc())
+        .offset((query.page - 1) * query.pageSize)
+        .limit(query.pageSize)
+        .all(),
+      this.#prismaClient.orm.public.Todo.with(filters).aggregate(
+        (aggregate) => ({ totalItems: aggregate.count() }),
+      ),
+    ]);
 
     return {
       items: prismaTodos.map((prismaTodo: PrismaTodo): Todo =>
@@ -122,77 +93,62 @@ export class PrismaTodoPersistenceAdapter implements TodoPersistencePort {
     query: FindTodoQuery,
     data: UpdateTodoData,
   ): Promise<Todo | undefined> {
-    const prismaTodo: PrismaTodo | undefined =
-      await this.#findPrismaTodo(query);
-
-    if (prismaTodo === undefined) {
-      return undefined;
-    }
-
-    const updateData: Prisma.TodoUpdateInput = {};
+    const updateInput: ScalarUpdateInput<Contract, 'Todo'> = {};
 
     if (('title' satisfies keyof UpdateTodoData) in data) {
-      updateData.title = data.title;
+      updateInput.title = data.title;
     }
 
     if (('description' satisfies keyof UpdateTodoData) in data) {
-      updateData.description = data.description;
+      updateInput.description = data.description;
     }
 
     if (('completed' satisfies keyof UpdateTodoData) in data) {
-      updateData.completed = data.completed;
+      updateInput.completed = data.completed;
     }
 
-    try {
-      const updatedPrismaTodo: PrismaTodo = await this.#prismaClient.todo.update(
-        {
-          data: updateData,
-          where: {
-            id: prismaTodo.id,
-          },
-        },
-      );
-
-      return this.#todoFromPrismaTodoBuilder.build(updatedPrismaTodo);
-    } catch (error: unknown) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === 'P2025'
-      ) {
-        return undefined;
-      }
-
-      throw error;
-    }
+    return this.#updateOne(query, updateInput);
   }
 
-  async #findPrismaTodo(query: FindTodoQuery): Promise<PrismaTodo | undefined> {
-    const where: Prisma.TodoWhereInput = this.#toTodoWhereInput(query);
+  #buildOptionalTodo(prismaTodo: PrismaTodo | null): Todo | undefined {
+    if (prismaTodo === null) {
+      return undefined;
+    }
 
-    const prismaTodo: PrismaTodo | null =
-      await this.#prismaClient.todo.findFirst({
-        where,
-      });
+    return this.#todoFromPrismaTodoBuilder.build(prismaTodo);
+  }
+
+  async #findPrismaTodo(query: FindTodoQuery): Promise<PrismaTodo | null> {
+    return this.#prismaClient.orm.public.Todo.with(
+      this.#toTodoFilters(query),
+    ).first();
+  }
+
+  #toTodoFilters(
+    query: FindTodoQuery,
+  ): OptionalFilters<PrismaTodoFilters> {
+    return optionalFilters({
+      deleted_at: query.deletedAt,
+      id: query.id,
+    });
+  }
+
+  async #updateOne(
+    query: FindTodoQuery,
+    updateInput: ScalarUpdateInput<Contract, 'Todo'>,
+  ): Promise<Todo | undefined> {
+    const prismaTodo: PrismaTodo | null = await this.#findPrismaTodo(query);
 
     if (prismaTodo === null) {
       return undefined;
     }
 
-    return prismaTodo;
-  }
+    const updatedPrismaTodo: PrismaTodo | null =
+      await this.#prismaClient.orm.public.Todo.where({
+        id: prismaTodo.id,
+      }).updateFirst(updateInput);
 
-  #toTodoWhereInput(query: FindTodoQuery): Prisma.TodoWhereInput {
-    const where: Prisma.TodoWhereInput = {};
-
-    if (('deletedAt' satisfies keyof FindTodoQuery) in query) {
-      where.deleted_at = query.deletedAt;
-    }
-
-    if (('id' satisfies keyof FindTodoQuery) in query) {
-      where.id = query.id;
-    }
-
-    return where;
+    return this.#buildOptionalTodo(updatedPrismaTodo);
   }
 }
 `;

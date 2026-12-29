@@ -10,13 +10,19 @@ export const DB_ADAPTER_DEPENDENCY_SPECS: Record<
   AdapterDependencySpec
 > = {
   [DbAdapter.prismaPostgresql]: {
-    builtDependencies: ['@prisma/engines', '@scarf/scarf', 'prisma'],
+    // Dependency of the Prisma CLI.
+    builtDependencies: ['esbuild'],
     dependencies: [
       '@inversifyjs/prisma',
-      '@prisma/adapter-pg',
-      '@prisma/client',
+      // @prisma/orm-postgres expects apps to install its platform packages.
+      '@prisma/orm-family-sql',
+      '@prisma/orm-framework',
+      '@prisma/orm-postgres',
+      '@prisma/orm-target-postgres',
+      '@prisma/orm-toolchain',
       'pg',
+      'temporal-polyfill',
     ],
-    devDependencies: ['dotenv', 'prisma'],
+    devDependencies: ['@types/pg', 'dotenv', 'prisma'],
   },
 };

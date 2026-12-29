@@ -56,7 +56,7 @@ describe(createHttpApp, () => {
 
         expect(claudeSkillContents).toBe(agentSkillContents);
         expect(agentSkillContents).toContain('name: add-resource');
-        expect(agentSkillContents).toContain('prisma/schema.prisma');
+        expect(agentSkillContents).toContain('prisma/contract.prisma');
         expect(agentSkillContents).toContain(
           'src/app/scripts/initializeContainer.ts',
         );
@@ -209,10 +209,10 @@ describe(createHttpApp, () => {
           "import { PrismaContainerModule } from '@inversifyjs/prisma';",
         );
         expect(initializeContainerSource).toContain(
-          "import { PrismaPg } from '@prisma/adapter-pg';",
+          "import postgres, { type PostgresClient } from '@prisma/orm-postgres/runtime';",
         );
         expect(initializeContainerSource).toContain(
-          "import { PrismaClient } from '../../generated/prisma/client.js';",
+          "import contractJson from '../../generated/prisma/contract.json' with { type: 'json' };",
         );
         expect(initializeContainerSource).toContain(
           "import { StatusContainerModule } from '../../status/adapter/inversify/containerModules/StatusContainerModule.js';",
@@ -615,7 +615,7 @@ describe(createHttpApp, () => {
         expect(pnpmWorkspaceContents).toContain('allowBuilds:');
         expect(pnpmWorkspaceContents).toContain('better-sqlite3: true');
         expect(pnpmWorkspaceContents).toContain('prisma: true');
-        expect(pnpmWorkspaceContents).not.toContain('esbuild: true');
+        expect(pnpmWorkspaceContents).toContain('esbuild: true');
         expect(pnpmWorkspaceContents).toContain("'@prisma/engines': true");
         expect(pnpmWorkspaceContents).not.toContain('blockExoticSubdeps');
 
@@ -627,24 +627,42 @@ describe(createHttpApp, () => {
         expect(prismaConfigContents).toContain("import 'dotenv/config'");
         expect(prismaConfigContents).toContain("from 'prisma/config'");
 
-        const prismaSchema: string = await fs.readFile(
-          path.join(projectPath, 'prisma/schema.prisma'),
+        expect(prismaConfigContents).toContain(
+          "contract: './prisma/contract.prisma'",
+        );
+        expect(prismaConfigContents).toContain(
+          "output: './src/generated/prisma'",
+        );
+
+        const prismaContract: string = await fs.readFile(
+          path.join(projectPath, 'prisma/contract.prisma'),
           'utf8',
         );
 
-        expect(prismaSchema).toContain(
-          'provider               = "prisma-client"',
+        expect(prismaContract).toMatch(/^\/\/ use prisma-8$/m);
+        expect(prismaContract).toContain('+postgres18');
+        expect(prismaContract).toContain('model Todo');
+        expect(prismaContract).toContain('description');
+        expect(prismaContract).toContain('deleted_at');
+
+        await expect(
+          fs.readdir(path.join(projectPath, 'prisma/migrations/app')),
+        ).resolves.toStrictEqual([
+          expect.stringMatching(/_init$/) as string,
+          'refs',
+        ]);
+
+        await expect(
+          fs.readFile(
+            path.join(
+              projectPath,
+              'src/todo/adapter/prisma/models/PrismaTodo.ts',
+            ),
+            'utf8',
+          ),
+        ).resolves.toContain(
+          'export type PrismaTodo = Scalars<Models.public_Todo>;',
         );
-        expect(prismaSchema).toContain(
-          'output                 = "../src/generated/prisma"',
-        );
-        expect(prismaSchema).toContain('moduleFormat           = "esm"');
-        expect(prismaSchema).toContain('generatedFileExtension = "ts"');
-        expect(prismaSchema).toContain('importFileExtension    = "js"');
-        expect(prismaSchema).toContain('provider = "postgresql"');
-        expect(prismaSchema).toContain('model Todo');
-        expect(prismaSchema).toContain('description');
-        expect(prismaSchema).toContain('deleted_at');
 
         expect(packageJson).toMatchObject({
           dependencies: {
@@ -659,8 +677,11 @@ describe(createHttpApp, () => {
             '@inversifyjs/open-api-types': expect.any(String) as string,
             '@inversifyjs/open-api-validation': expect.any(String) as string,
             '@inversifyjs/prisma': expect.any(String) as string,
-            '@prisma/adapter-pg': expect.any(String) as string,
-            '@prisma/client': expect.any(String) as string,
+            '@prisma/orm-family-sql': expect.any(String) as string,
+            '@prisma/orm-framework': expect.any(String) as string,
+            '@prisma/orm-postgres': expect.any(String) as string,
+            '@prisma/orm-target-postgres': expect.any(String) as string,
+            '@prisma/orm-toolchain': expect.any(String) as string,
             ajv: expect.any(String) as string,
             'ajv-formats': expect.any(String) as string,
             express: expect.any(String) as string,
@@ -672,9 +693,9 @@ describe(createHttpApp, () => {
           name: 'demo-app',
           packageManager: expect.stringMatching(/^pnpm@/) as string,
           scripts: {
-            build: 'prisma generate && tsc',
-            'db:generate': 'prisma generate',
-            'db:migrate': 'prisma migrate deploy',
+            build: 'prisma contract emit && tsc',
+            'db:generate': 'prisma contract emit',
+            'db:migrate': 'prisma contract emit && prisma db migrate',
             format: 'oxfmt --write ./src',
             lint: 'oxlint ./src',
             serve: 'node ./dist/index.js',
@@ -815,7 +836,7 @@ describe(createHttpApp, () => {
         expect(packageJson).toMatchObject({
           scripts: {
             build:
-              'prisma generate && tsx src/app/scripts/generateApiTypes.ts && tsc',
+              'prisma contract emit && tsx src/app/scripts/generateApiTypes.ts && tsc',
             'generate:api': 'tsx src/app/scripts/generateApiTypes.ts',
           },
         });

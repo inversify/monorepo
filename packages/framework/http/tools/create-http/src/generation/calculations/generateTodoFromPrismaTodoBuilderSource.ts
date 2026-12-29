@@ -2,8 +2,8 @@ export function generateTodoFromPrismaTodoBuilderSource(): string {
   return `import { injectable } from 'inversify';
 
 import { type Builder } from '../../../../common/domain/modules/Builder.js';
-import { type Todo as PrismaTodo } from '../../../../generated/prisma/client.js';
 import { type Todo } from '../../../domain/models/Todo.js';
+import { type PrismaTodo } from '../models/PrismaTodo.js';
 
 @injectable()
 export class TodoFromPrismaTodoBuilder implements Builder<PrismaTodo, Todo> {

@@ -14,7 +14,11 @@ const TODO_CONTAINER_MODULE_IMPORT_PATH: string =
 const TODO_PRISMA_CONTAINER_MODULE_IMPORT_PATH: string =
   '../../todo/adapter/inversify/containerModules/TodoPrismaContainerModule.js';
 
-const PRISMA_CLIENT_IMPORT_PATH: string = '../../generated/prisma/client.js';
+const PRISMA_CONTRACT_IMPORT_PATH: string =
+  '../../generated/prisma/contract.json';
+
+const PRISMA_CONTRACT_TYPES_IMPORT_PATH: string =
+  '../../generated/prisma/contract.d.js';
 
 interface DbAdapterInitializeContainerFragments {
   imports: SourceImport[];
@@ -32,12 +36,22 @@ const DB_ADAPTER_INITIALIZE_CONTAINER_FRAGMENTS: Record<
         namedImports: [{ name: 'PrismaContainerModule' }],
       },
       {
-        moduleSpecifier: '@prisma/adapter-pg',
-        namedImports: [{ name: 'PrismaPg' }],
+        defaultImport: 'postgres',
+        moduleSpecifier: '@prisma/orm-postgres/runtime',
+        namedImports: [{ isTypeOnly: true, name: 'PostgresClient' }],
       },
       {
-        moduleSpecifier: PRISMA_CLIENT_IMPORT_PATH,
-        namedImports: [{ name: 'PrismaClient' }],
+        moduleSpecifier: '@prisma/orm-postgres/static',
+        namedImports: [{ name: 'contractFromJson' }],
+      },
+      {
+        moduleSpecifier: PRISMA_CONTRACT_TYPES_IMPORT_PATH,
+        namedImports: [{ isTypeOnly: true, name: 'Contract' }],
+      },
+      {
+        attributes: [{ name: 'type', value: 'json' }],
+        defaultImport: 'contractJson',
+        moduleSpecifier: PRISMA_CONTRACT_IMPORT_PATH,
       },
       {
         moduleSpecifier: TODO_CONTAINER_MODULE_IMPORT_PATH,
@@ -52,15 +66,18 @@ const DB_ADAPTER_INITIALIZE_CONTAINER_FRAGMENTS: Record<
       'const { DATABASE_URL } = configService.get();',
       `container.load(
   new PrismaContainerModule({
-    adapter: {
-      build: (options: { connectionString: string }) => new PrismaPg(options),
+    client: {
+      build: (options: { url: string }): PostgresClient<Contract> =>
+        postgres({
+          contract: contractFromJson<Contract>(contractJson),
+          url: options.url,
+        }),
     },
     options: {
       value: {
-        connectionString: DATABASE_URL,
+        url: DATABASE_URL,
       },
     },
-    PrismaClient,
   }),
 );`,
       'container.load(new StatusContainerModule());',

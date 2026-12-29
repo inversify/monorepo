@@ -28,7 +28,10 @@ import {
 import { pipeStreamOverResponse } from '../actions/pipeStreamOverResponse.js';
 import { getClassMethodRequestTransformerList } from '../calculations/getClassMethodRequestTransformerList.js';
 import { getClassRequestTransformerList } from '../calculations/getClassRequestTransformerList.js';
+import { getRawQuery } from '../calculations/getRawQuery.js';
+import { getRouteParamNameList } from '../calculations/getRouteParamNameList.js';
 import { abortedSymbol } from '../data/abortedSymbol.js';
+import { routeParamNameListSymbol } from '../data/routeParamNameListSymbol.js';
 import {
   bindUwsHttpResponseStream,
   finishUwsHttpRequestObservation,
@@ -37,6 +40,7 @@ import {
   recordUwsHttpStatus,
   startUwsHttpRequestObservation,
 } from '../instrumentation/actions/uwsHttpRequestObservation.js';
+import { type CustomHttpRequest } from '../models/CustomHttpRequest.js';
 import { type CustomHttpResponse } from '../models/CustomHttpResponse.js';
 import { type RequestTransformer } from '../models/RequestTransformer.js';
 import { type UwebSocketsHttpAdapterOptions } from '../models/UwebSocketsHttpAdapterOptions.js';
@@ -121,6 +125,8 @@ export class InversifyUwebSocketsHttpAdapter extends InversifyHttpAdapter<
         `${routerParams.path}${routeParams.path}`,
       );
 
+      const routeParamNameList: string[] = getRouteParamNameList(routePath);
+
       const handleMiddlewares: (
         request: HttpRequest,
         response: HttpResponse,
@@ -142,6 +148,9 @@ export class InversifyUwebSocketsHttpAdapter extends InversifyHttpAdapter<
           routePath,
           async (res: HttpResponse, req: HttpRequest): Promise<void> =>
             this.#runRequest(res, req, async (): Promise<void> => {
+              (req as CustomHttpRequest)[routeParamNameListSymbol] =
+                routeParamNameList;
+
               await handleMiddlewares(req, res);
             }),
         );
@@ -150,6 +159,9 @@ export class InversifyUwebSocketsHttpAdapter extends InversifyHttpAdapter<
           routePath,
           async (res: HttpResponse, req: HttpRequest): Promise<void> =>
             this.#runRequest(res, req, async (): Promise<void> => {
+              (req as CustomHttpRequest)[routeParamNameListSymbol] =
+                routeParamNameList;
+
               let request: HttpRequest = req;
 
               try {
@@ -331,7 +343,7 @@ export class InversifyUwebSocketsHttpAdapter extends InversifyHttpAdapter<
   }
 
   protected _getUrl(request: HttpRequest): string {
-    const query: string = request.getQuery();
+    const query: string = getRawQuery(request);
 
     return query === '' ? request.getUrl() : `${request.getUrl()}?${query}`;
   }
@@ -345,13 +357,9 @@ export class InversifyUwebSocketsHttpAdapter extends InversifyHttpAdapter<
     request: HttpRequest,
     parameterName?: string,
   ): Record<string, string> | string | undefined {
-    if (parameterName === undefined) {
-      throw new Error(
-        'Getting all route parameters is not supported in uWebSockets.js adapter.',
-      );
-    }
-
-    return request.getParameter(parameterName);
+    return parameterName === undefined
+      ? this.#parseParams(request)
+      : request.getParameter(parameterName);
   }
 
   protected _getQuery(request: HttpRequest): Record<string, unknown>;
@@ -569,9 +577,25 @@ export class InversifyUwebSocketsHttpAdapter extends InversifyHttpAdapter<
     return headers;
   }
 
+  #parseParams(request: HttpRequest): Record<string, string> {
+    const params: Record<string, string> = {};
+
+    for (const paramName of (request as CustomHttpRequest)[
+      routeParamNameListSymbol
+    ] ?? []) {
+      const param: string | undefined = request.getParameter(paramName);
+
+      if (param !== undefined) {
+        params[paramName] = param;
+      }
+    }
+
+    return params;
+  }
+
   #parseQuery(request: HttpRequest): Record<string, string | string[]> {
     const queryEntries: URLSearchParamsIterator<[string, string]> =
-      new URLSearchParams(request.getQuery()).entries();
+      new URLSearchParams(getRawQuery(request)).entries();
 
     const result: Record<string, string | string[]> = Object.create(
       null,

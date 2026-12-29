@@ -5,10 +5,13 @@ import { Readable } from 'node:stream';
 import {
   Body,
   Controller,
+  createCustomParameterDecorator,
+  type CustomParameterDecoratorHandlerOptions,
   type EventSink,
   Get,
   type Guard,
   type HttpInstrumentationEvent,
+  Params,
   Post,
   Query,
   SetHeader,
@@ -17,6 +20,7 @@ import {
 import { Container } from 'inversify';
 import {
   type HttpRequest,
+  type HttpResponse,
   type TemplatedApp,
   type us_listen_socket,
   us_socket_local_port,
@@ -59,6 +63,18 @@ class DenyGuard implements Guard<HttpRequest> {
     return false;
   }
 }
+
+const requestUrl: () => ParameterDecorator = (): ParameterDecorator =>
+  createCustomParameterDecorator(
+    (
+      request: HttpRequest,
+      _response: HttpResponse,
+      options: CustomParameterDecoratorHandlerOptions<
+        HttpRequest,
+        HttpResponse
+      >,
+    ): string => options.getUrl(request),
+  );
 
 interface Server {
   host: string;
@@ -251,6 +267,53 @@ describe(InversifyUwebSocketsHttpAdapter, () => {
     });
   });
 
+  describe('having a uWebSockets http server with an endpoint returning the request params and url', () => {
+    let server: Server;
+
+    beforeAll(async () => {
+      @Controller('/stores/:storeId/users')
+      class TestController {
+        @Get('/:userId')
+        public async get(
+          @Params() params: Record<string, string>,
+          @requestUrl() url: string,
+        ): Promise<Record<string, unknown>> {
+          return { params, url };
+        }
+      }
+
+      const container: Container = new Container();
+
+      container.bind(TestController).toSelf().inSingletonScope();
+
+      server = await buildUwebSocketsServer(container);
+    });
+
+    afterAll(() => {
+      server.shutdown();
+    });
+
+    describe('when sending a GET request without a query string', () => {
+      let response: Response;
+
+      beforeAll(async () => {
+        response = await fetch(
+          `http://${server.host}:${server.port.toString()}/stores/store-1/users/user-1`,
+        );
+      });
+
+      it('should return every route param and the url', async () => {
+        await expect(response.json()).resolves.toStrictEqual({
+          params: {
+            storeId: 'store-1',
+            userId: 'user-1',
+          },
+          url: '/stores/store-1/users/user-1',
+        });
+      });
+    });
+  });
+
   describe('.build', () => {
     describe('having instrumentation sinks', () => {
       let sink: RecordingSink;
@@ -367,6 +430,20 @@ describe(InversifyUwebSocketsHttpAdapter, () => {
           );
           expect(controllerExecuted.timestamp).toBeLessThanOrEqual(
             sent.timestamp,
+          );
+        });
+      });
+
+      describe('when a request without a query string is served', () => {
+        beforeAll(async () => {
+          sink.events.length = 0;
+
+          await fetch(`http://${server.host}:${server.port.toString()}/items`);
+        });
+
+        it('should record the request url', () => {
+          expect(requireEvent(sink.events, 'http.request.started').url).toBe(
+            '/items',
           );
         });
       });
