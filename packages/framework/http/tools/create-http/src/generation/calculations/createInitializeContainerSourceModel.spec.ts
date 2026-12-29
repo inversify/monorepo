@@ -36,6 +36,11 @@ describe(createInitializeContainerSourceModel, () => {
               namedImports: [{ name: 'PrismaContainerModule' }],
             }),
             expect.objectContaining({
+              attributes: [{ name: 'type', value: 'json' }],
+              defaultImport: 'contractJson',
+              moduleSpecifier: '../../generated/prisma/contract.json',
+            }),
+            expect.objectContaining({
               moduleSpecifier:
                 '../../todo/adapter/inversify/containerModules/TodoContainerModule.js',
               namedImports: [{ name: 'TodoContainerModule' }],

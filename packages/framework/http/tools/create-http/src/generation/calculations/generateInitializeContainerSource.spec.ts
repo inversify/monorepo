@@ -22,10 +22,10 @@ describe(generateInitializeContainerSource, () => {
           "import { PrismaContainerModule } from '@inversifyjs/prisma';",
         );
         expect(result).toContain(
-          "import { PrismaPg } from '@prisma/adapter-pg';",
+          "import postgres, { type PostgresClient } from '@prisma/orm-postgres/runtime';",
         );
         expect(result).toContain(
-          "import { PrismaClient } from '../../generated/prisma/client.js';",
+          "import contractJson from '../../generated/prisma/contract.json' with { type: 'json' };",
         );
         expect(result).toContain(
           "import { TodoContainerModule } from '../../todo/adapter/inversify/containerModules/TodoContainerModule.js';",
@@ -86,6 +86,9 @@ describe(generateInitializeContainerSource, () => {
           'const { DATABASE_URL } = configService.get();',
         );
         expect(result).toContain('new PrismaContainerModule({');
+        expect(result).toContain(
+          'contract: contractFromJson<Contract>(contractJson)',
+        );
         expect(result).toContain(
           'container.load(new StatusContainerModule());',
         );

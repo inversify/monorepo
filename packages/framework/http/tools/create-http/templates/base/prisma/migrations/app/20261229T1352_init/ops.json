@@ -1,0 +1,68 @@
+[
+  {
+    "id": "schema.public",
+    "label": "Create schema \"public\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres"
+    },
+    "precheck": [],
+    "execute": [
+      {
+        "description": "Create schema \"public\"",
+        "sql": "CREATE SCHEMA IF NOT EXISTS \"public\"",
+        "params": []
+      }
+    ],
+    "postcheck": []
+  },
+  {
+    "id": "table.Todo",
+    "label": "Create table \"Todo\"",
+    "summary": "Creates table \"Todo\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "Todo"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"Todo\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"Todo\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"Todo\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"Todo\"",
+        "sql": "CREATE TABLE \"public\".\"Todo\" (\n  \"completed\" bool DEFAULT false NOT NULL,\n  \"created_at\" timestamptz(3) NOT NULL,\n  \"deleted_at\" timestamptz(3),\n  \"description\" text NOT NULL,\n  \"id\" uuid NOT NULL,\n  \"title\" text NOT NULL,\n  \"updated_at\" timestamptz(3) NOT NULL,\n  PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"Todo\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"Todo\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"Todo\""
+        }
+      }
+    ]
+  }
+]

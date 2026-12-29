@@ -5,10 +5,14 @@ import { Readable } from 'node:stream';
 import {
   Body,
   Controller,
+  createCustomParameterDecorator,
+  type CustomParameterDecoratorHandlerOptions,
   type EventSink,
   Get,
   type Guard,
   type HttpInstrumentationEvent,
+  HttpStatusCode,
+  Params,
   Post,
   Query,
   SetHeader,
@@ -17,11 +21,13 @@ import {
 import { Container } from 'inversify';
 import {
   type HttpRequest,
+  type HttpResponse,
   type TemplatedApp,
   type us_listen_socket,
   us_socket_local_port,
 } from 'uWebSockets.js';
 
+import { UseRequestTransformers } from '../decorators/UseRequestTransformers.js';
 import { type UwebSocketsHttpAdapterOptions } from '../models/UwebSocketsHttpAdapterOptions.js';
 import { InversifyUwebSocketsHttpAdapter } from './InversifyUwebSocketsHttpAdapter.js';
 
@@ -59,6 +65,18 @@ class DenyGuard implements Guard<HttpRequest> {
     return false;
   }
 }
+
+const requestUrl: () => ParameterDecorator = (): ParameterDecorator =>
+  createCustomParameterDecorator(
+    (
+      request: HttpRequest,
+      _response: HttpResponse,
+      options: CustomParameterDecoratorHandlerOptions<
+        HttpRequest,
+        HttpResponse
+      >,
+    ): string => options.getUrl(request),
+  );
 
 interface Server {
   host: string;
@@ -251,6 +269,163 @@ describe(InversifyUwebSocketsHttpAdapter, () => {
     });
   });
 
+  describe('having a uWebSockets http server with an endpoint returning the request params and url', () => {
+    let server: Server;
+
+    beforeAll(async () => {
+      @Controller('/stores/:storeId/users')
+      class TestController {
+        @Get('/:userId')
+        public async get(
+          @Params() params: Record<string, string>,
+          @requestUrl() url: string,
+        ): Promise<Record<string, unknown>> {
+          return { params, url };
+        }
+
+        @Get('/:__proto__/proto')
+        public async getProto(
+          @Params() params: Record<string, string>,
+          @Params({ name: '__proto__' }) param: string,
+        ): Promise<Record<string, unknown>> {
+          return { param, params };
+        }
+
+        @Get('/:userId/name')
+        public async getName(
+          @Params({ name: 'userId' }) userId: string,
+        ): Promise<Record<string, unknown>> {
+          return { userId };
+        }
+
+        @UseRequestTransformers(
+          (request: HttpRequest): HttpRequest =>
+            ({
+              getParameter: (name: string): string | undefined =>
+                request.getParameter(name),
+            }) as Partial<HttpRequest> as HttpRequest,
+        )
+        @Get('/:userId/transformed')
+        public async getTransformed(
+          @Params() params: Record<string, string>,
+        ): Promise<Record<string, string>> {
+          return params;
+        }
+      }
+
+      const container: Container = new Container();
+
+      container.bind(TestController).toSelf().inSingletonScope();
+
+      server = await buildUwebSocketsServer(container);
+    });
+
+    afterAll(() => {
+      server.shutdown();
+    });
+
+    describe('when sending a GET request without a query string', () => {
+      let response: Response;
+
+      beforeAll(async () => {
+        response = await fetch(
+          `http://${server.host}:${server.port.toString()}/stores/store-1/users/user-1`,
+        );
+      });
+
+      it('should return every route param and the url', async () => {
+        await expect(response.json()).resolves.toStrictEqual({
+          params: {
+            storeId: 'store-1',
+            userId: 'user-1',
+          },
+          url: '/stores/store-1/users/user-1',
+        });
+      });
+    });
+
+    describe('when sending a GET request with encoded route params', () => {
+      let allParamsResponse: Response;
+      let namedParamResponse: Response;
+
+      beforeAll(async () => {
+        const url: string = `http://${server.host}:${server.port.toString()}/stores/store%2F1/users/John%20Doe`;
+
+        allParamsResponse = await fetch(url);
+        namedParamResponse = await fetch(`${url}/name`);
+      });
+
+      it('should return every route param decoded', async () => {
+        await expect(allParamsResponse.json()).resolves.toMatchObject({
+          params: {
+            storeId: 'store/1',
+            userId: 'John Doe',
+          },
+        });
+      });
+
+      it('should return the named route param decoded', async () => {
+        await expect(namedParamResponse.json()).resolves.toStrictEqual({
+          userId: 'John Doe',
+        });
+      });
+    });
+
+    describe('when sending a GET request to a route with a __proto__ param', () => {
+      let response: Response;
+
+      beforeAll(async () => {
+        response = await fetch(
+          `http://${server.host}:${server.port.toString()}/stores/store-1/users/John%20Doe/proto`,
+        );
+      });
+
+      it('should return the __proto__ param', async () => {
+        await expect(response.json()).resolves.toStrictEqual({
+          param: 'John Doe',
+          params: {
+            ['__proto__']: 'John Doe',
+            storeId: 'store-1',
+          },
+        });
+      });
+    });
+
+    describe('when sending a GET request with malformed route params', () => {
+      let allParamsResponse: Response;
+      let namedParamResponse: Response;
+
+      beforeAll(async () => {
+        const url: string = `http://${server.host}:${server.port.toString()}/stores/store-1/users/%E0%A4%A`;
+
+        allParamsResponse = await fetch(url);
+        namedParamResponse = await fetch(`${url}/name`);
+      });
+
+      it('should return a BAD_REQUEST response', () => {
+        expect(allParamsResponse.status).toBe(HttpStatusCode.BAD_REQUEST);
+        expect(namedParamResponse.status).toBe(HttpStatusCode.BAD_REQUEST);
+      });
+    });
+
+    describe('when sending a GET request to a route whose transformer returns a new request', () => {
+      let response: Response;
+
+      beforeAll(async () => {
+        response = await fetch(
+          `http://${server.host}:${server.port.toString()}/stores/store-1/users/user-1/transformed`,
+        );
+      });
+
+      it('should return every route param', async () => {
+        await expect(response.json()).resolves.toStrictEqual({
+          storeId: 'store-1',
+          userId: 'user-1',
+        });
+      });
+    });
+  });
+
   describe('.build', () => {
     describe('having instrumentation sinks', () => {
       let sink: RecordingSink;
@@ -367,6 +542,20 @@ describe(InversifyUwebSocketsHttpAdapter, () => {
           );
           expect(controllerExecuted.timestamp).toBeLessThanOrEqual(
             sent.timestamp,
+          );
+        });
+      });
+
+      describe('when a request without a query string is served', () => {
+        beforeAll(async () => {
+          sink.events.length = 0;
+
+          await fetch(`http://${server.host}:${server.port.toString()}/items`);
+        });
+
+        it('should record the request url', () => {
+          expect(requireEvent(sink.events, 'http.request.started').url).toBe(
+            '/items',
           );
         });
       });

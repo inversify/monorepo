@@ -58,4 +58,26 @@ describe(toImportDeclarationStructure, () => {
       });
     });
   });
+
+  describe('having a default import with attributes', () => {
+    describe('when called', () => {
+      let result: ReturnType<typeof toImportDeclarationStructure>;
+
+      beforeAll(() => {
+        result = toImportDeclarationStructure({
+          attributes: [{ name: 'type', value: 'json' }],
+          defaultImport: 'contractJson',
+          moduleSpecifier: './contract.json',
+        });
+      });
+
+      it('should include quoted import attributes', () => {
+        expect(result).toStrictEqual({
+          attributes: [{ name: 'type', value: "'json'" }],
+          defaultImport: 'contractJson',
+          moduleSpecifier: './contract.json',
+        });
+      });
+    });
+  });
 });

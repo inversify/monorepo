@@ -38,9 +38,9 @@ describe(buildGeneratedPackageJson, () => {
           packageManager: 'pnpm@11.18.0',
           private: true,
           scripts: {
-            build: 'prisma generate && tsc',
-            'db:generate': 'prisma generate',
-            'db:migrate': 'prisma migrate deploy',
+            build: 'prisma contract emit && tsc',
+            'db:generate': 'prisma contract emit',
+            'db:migrate': 'prisma contract emit && prisma db migrate',
             format: 'oxfmt --write ./src',
             lint: 'oxlint ./src',
             serve: 'node ./dist/index.js',
@@ -114,7 +114,7 @@ describe(buildGeneratedPackageJson, () => {
         expect(result).toMatchObject({
           scripts: {
             build:
-              'prisma generate && tsx src/app/scripts/generateApiTypes.ts && tsc',
+              'prisma contract emit && tsx src/app/scripts/generateApiTypes.ts && tsc',
             'generate:api': 'tsx src/app/scripts/generateApiTypes.ts',
           },
         });

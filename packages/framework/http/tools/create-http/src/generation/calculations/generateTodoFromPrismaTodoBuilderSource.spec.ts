@@ -17,7 +17,7 @@ describe(generateTodoFromPrismaTodoBuilderSource, () => {
         "import { type Builder } from '../../../../common/domain/modules/Builder.js';",
       );
       expect(result).toContain(
-        "import { type Todo as PrismaTodo } from '../../../../generated/prisma/client.js';",
+        "import { type PrismaTodo } from '../models/PrismaTodo.js';",
       );
       expect(result).toContain(
         "import { type Todo } from '../../../domain/models/Todo.js';",

@@ -6,11 +6,11 @@ import gettingStartedSource from '@inversifyjs/db-code-examples/generated/exampl
 import CodeBlock from '@theme/CodeBlock';
 import DocumentationButton from '../../src/components/DocumentationButton';
 
-`@inversifyjs/prisma` integrates Prisma 7 with InversifyJS. Bind a driver-adapter-backed `PrismaClient` through `PrismaContainerModule` and inject it into your application services.
+`@inversifyjs/prisma` integrates Prisma 8 with InversifyJS. Bind a Prisma client through `PrismaContainerModule` and inject it into your application services.
 
 :::note[PostgreSQL is just an example]
 
-The snippet below uses PostgreSQL with `@prisma/adapter-pg`, but any Prisma 7 driver adapter works the same way.
+The snippet below uses PostgreSQL with `@prisma/orm-postgres`, but clients for other databases work the same way.
 
 :::
 

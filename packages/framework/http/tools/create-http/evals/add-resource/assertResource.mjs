@@ -323,7 +323,11 @@ export default async function assertResource(_output, context) {
     'src',
     context.vars.resourceDirectory,
   );
-  const prismaSchemaPath = path.join(workspacePath, 'prisma', 'schema.prisma');
+  const prismaContractPath = path.join(
+    workspacePath,
+    'prisma',
+    'contract.prisma',
+  );
   const initializeContainerPath = path.join(
     workspacePath,
     'src',
@@ -359,13 +363,13 @@ export default async function assertResource(_output, context) {
 
   const modelFields = JSON.parse(context.vars.modelFields);
   const fieldRules = JSON.parse(context.vars.fieldRules);
-  const schema = await readTextIfExists(prismaSchemaPath);
+  const schema = await readTextIfExists(prismaContractPath);
 
   if (schema === undefined) {
     results.push({
       pass: false,
       score: 0,
-      reason: 'prisma/schema.prisma is missing',
+      reason: 'prisma/contract.prisma is missing',
     });
   } else {
     for (const [modelName, expectedFields] of Object.entries(modelFields)) {
@@ -501,6 +505,7 @@ export default async function assertResource(_output, context) {
       ) {
         if (
           source.includes('/generated/prisma/') ||
+          source.includes('@prisma/orm-') ||
           source.includes('@inversifyjs/http')
         ) {
           boundaryViolations.push(relativePath);

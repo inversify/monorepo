@@ -33,6 +33,11 @@ The params decorator allows extracting parameters from URL
           | "hono"        | "PATCH"  |
           | "hono"        | "POST"   |
           | "hono"        | "PUT"    |
+          | "uwebsockets" | "DELETE" |
+          | "uwebsockets" | "GET"    |
+          | "uwebsockets" | "PATCH"  |
+          | "uwebsockets" | "POST"   |
+          | "uwebsockets" | "PUT"    |
 
       Scenario: URL parameters are correctly extracted with params decorator with parameter name
 

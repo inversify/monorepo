@@ -20,7 +20,12 @@ describe(generateAddResourceSkillSource, () => {
         'Domain models must be interfaces, not classes.',
       );
       expect(result).toContain('findOne(query)');
-      expect(result).toContain('Prisma.<Model>WhereInput');
+      expect(result).toContain('prisma/contract.prisma');
+      expect(result).toContain(
+        'prisma migration plan --name <change> --from <latest migration>',
+      );
+      expect(result).toContain("CreateInput<Contract, '<Model>'>");
+      expect(result).toContain('optionalFilters({ ... })');
       expect(result).toContain('does not hardcode soft-delete filters');
       expect(result).toContain('application/handlers');
       expect(result).toContain('Handler<TInput, TOutput>');
@@ -49,7 +54,12 @@ describe(generateAddResourceSkillSource, () => {
         'Domain models must be interfaces, not classes.',
       );
       expect(result).toContain('findOne(query)');
-      expect(result).toContain('Prisma.<Model>WhereInput');
+      expect(result).toContain('prisma/contract.prisma');
+      expect(result).toContain(
+        'prisma migration plan --name <change> --from <latest migration>',
+      );
+      expect(result).toContain("CreateInput<Contract, '<Model>'>");
+      expect(result).toContain('optionalFilters({ ... })');
       expect(result).toContain('does not hardcode soft-delete filters');
       expect(result).toContain('application/handlers');
       expect(result).toContain('Handler<TInput, TOutput>');

@@ -4,7 +4,13 @@ export interface SourceNamedImport {
   name: string;
 }
 
+export interface SourceImportAttribute {
+  name: string;
+  value: string;
+}
+
 export interface SourceImport {
+  attributes?: readonly SourceImportAttribute[];
   defaultImport?: string;
   isTypeOnly?: boolean;
   moduleSpecifier: string;

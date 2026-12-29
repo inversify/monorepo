@@ -14,6 +14,8 @@ import {
 } from '@inversifyjs/http-instrumentation-core';
 import { type HttpRequest, type HttpResponse } from 'uWebSockets.js';
 
+import { getRawQuery } from '../../calculations/getRawQuery.js';
+
 const uwsHttpResponseObservationSymbol: unique symbol = Symbol(
   '@inversifyjs/http-uwebsockets/httpResponseObservation',
 );
@@ -213,7 +215,7 @@ function readUwsRequestHeaders(
 }
 
 function readUwsRequestUrl(request: HttpRequest): string {
-  const query: string = request.getQuery();
+  const query: string = getRawQuery(request);
 
   return query === '' ? request.getUrl() : `${request.getUrl()}?${query}`;
 }

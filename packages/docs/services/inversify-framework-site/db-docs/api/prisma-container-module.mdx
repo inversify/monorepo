@@ -5,13 +5,18 @@ title: PrismaContainerModule
 
 # PrismaContainerModule
 
-`PrismaContainerModule` binds a Prisma 7 client into the container using a driver adapter.
+`PrismaContainerModule` binds a Prisma 8 client into the container.
 
 ```typescript
 new PrismaContainerModule({
-  adapter: { build: (options) => new PrismaPg(options) },
-  options: { value: { connectionString: '...' } },
-  PrismaClient,
+  client: {
+    build: (options: { url: string }) =>
+      postgres({
+        contract: contractFromJson<Contract>(contractJson),
+        url: options.url,
+      }),
+  },
+  options: { value: { url: '...' } },
 });
 ```
 
@@ -19,15 +24,14 @@ new PrismaContainerModule({
 
 | Property | Type | Required | Description |
 | --- | --- | --- | --- |
-| `adapter` | `{ build: (options: TOptions) => SqlDriverAdapterFactory }` | yes | Builds the Prisma driver adapter factory from `options`. |
-| `PrismaClient` | `Newable` | yes | The generated Prisma client class. |
+| `client` | `{ build: (options: TOptions) => object }` | yes | Builds the Prisma client from `options`, such as the one returned by `postgres(...)` from `@prisma/orm-postgres/runtime`. |
 | `options` | `value` or `factory` variant | yes | See [client options](#client-options). |
 
 ## Client options
 
 | Property | Type | Required | Description |
 | --- | --- | --- | --- |
-| `value` | `TOptions` | one of `value` / `factory` | Options passed to `adapter.build`. The client is created when the module loads and bound as a constant value. |
+| `value` | `TOptions` | one of `value` / `factory` | Options passed to `client.build`. The client is created when the module loads and bound as a constant value. |
 | `factory` | `(...args) => TOptions \| Promise<TOptions>` | one of `value` / `factory` | Builds the options from injected dependencies. The client is bound as a resolved value. |
 | `params` | `MapToResolvedValueInjectOptions<Parameters<TFactory>>` | with `factory` | Dependencies injected into `factory`. |
 | `clientServiceIdentifier` | `ServiceIdentifier` | no | Service identifier the client is bound to. Defaults to the one `injectPrismaClient` uses. |
@@ -36,11 +40,39 @@ When `clientServiceIdentifier` is omitted, the client is always injectable with 
 
 To bind several clients in one container, see [Multiple databases](../guides/multiple-databases.mdx).
 
-## Migration
+## Migrating from v1
 
-Earlier versions bound the client to the `PrismaClient` class when `value` options were used, so `@injectPrismaClient` only worked with `factory` options.
+`@inversifyjs/prisma` 2 supports Prisma 8 only. Keep `@inversifyjs/prisma@1` in apps on Prisma 7.
 
-Code that injects the client with `@inject(PrismaClient)` (the generated class) while using `value` options must either:
+To upgrade your schema, migrations and queries, follow the [Prisma upgrade guide](https://www.prisma.io/docs/guides/upgrade-prisma-orm/postgresql). Then:
 
-- switch to `@injectPrismaClient`, or
-- set `clientServiceIdentifier: PrismaClient` to keep the previous identifier.
+1. Replace `adapter` and `PrismaClient` with `client.build`, since Prisma 8 has neither driver adapters nor a `PrismaClient` class:
+
+```diff
+ new PrismaContainerModule({
+-  adapter: {
+-    build: (options: { connectionString: string }) => new PrismaPg(options),
+-  },
++  client: {
++    build: (options: { url: string }) =>
++      postgres({
++        contract: contractFromJson<Contract>(contractJson),
++        url: options.url,
++      }),
++  },
+   options: {
+-    value: { connectionString: process.env['DATABASE_URL'] as string },
++    value: { url: process.env['DATABASE_URL'] as string },
+   },
+-  PrismaClient,
+ })
+```
+
+2. Replace the `PrismaClient` type of injected clients with `PostgresClient<Contract>`.
+3. If you use `PrismaTransactionWrapper`, set a `timeout`. Prisma 7 rolled transactions back after 5 seconds by default, but Prisma 8 has no default timeout. The `maxWait` option is no longer available.
+
+```typescript
+await using transactionWrapper = new PrismaTransactionWrapper(client, {
+  timeout: 5000,
+});
+```

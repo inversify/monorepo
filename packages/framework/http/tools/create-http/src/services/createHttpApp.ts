@@ -202,7 +202,7 @@ export async function createHttpApp(
     await fs.writeFile(
       path.join(projectPath, 'pnpm-workspace.yaml'),
       generatePnpmWorkspaceSource(
-        createPnpmWorkspaceSourceModel(options.httpAdapter, options.apiStyle),
+        createPnpmWorkspaceSourceModel(options.httpAdapter),
       ),
       'utf8',
     );

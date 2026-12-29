@@ -101,6 +101,46 @@ const readCapturedUrlAfterAwait: () => ParameterDecorator =
       },
     );
 
+const readCapturedParamsAfterAwait: () => ParameterDecorator =
+  (): ParameterDecorator =>
+    createCustomParameterDecorator(
+      async (
+        request: HttpRequest,
+        _response: HttpResponse,
+        options: CustomParameterDecoratorHandlerOptions<
+          HttpRequest,
+          HttpResponse
+        >,
+      ): Promise<unknown> => {
+        await Promise.resolve();
+
+        return options.getParams(request);
+      },
+    );
+
+const readCapturedParamsErrorAfterAwait: () => ParameterDecorator =
+  (): ParameterDecorator =>
+    createCustomParameterDecorator(
+      async (
+        request: HttpRequest,
+        _response: HttpResponse,
+        options: CustomParameterDecoratorHandlerOptions<
+          HttpRequest,
+          HttpResponse
+        >,
+      ): Promise<string | undefined> => {
+        await Promise.resolve();
+
+        try {
+          options.getParams(request);
+
+          return undefined;
+        } catch (error: unknown) {
+          return (error as Error).message;
+        }
+      },
+    );
+
 const readCapturedValuesAfterAwait: () => ParameterDecorator =
   (): ParameterDecorator =>
     createCustomParameterDecorator(
@@ -183,6 +223,135 @@ describe(CaptureRequestValues, () => {
       it('should return the url including the query string after an await', () => {
         expect(responseBody).toStrictEqual({
           url: '/resources?source=captured',
+        });
+      });
+    });
+
+    describe('when sending a request without a query string', () => {
+      let response: Response;
+      let responseBody: Pick<CapturedRequestValuesResponse, 'url'>;
+
+      beforeAll(async () => {
+        response = await fetch(
+          `http://${server.host}:${server.port.toString()}/resources`,
+        );
+
+        responseBody = (await response.json()) as Pick<
+          CapturedRequestValuesResponse,
+          'url'
+        >;
+      });
+
+      it('should return an OK response', () => {
+        expect(response.status).toBe(200);
+      });
+
+      it('should return the url after an await', () => {
+        expect(responseBody).toStrictEqual({
+          url: '/resources',
+        });
+      });
+    });
+  });
+
+  describe('having a GET controller method that captures params', () => {
+    let server: Server;
+
+    beforeAll(async () => {
+      @Controller('/stores/:storeId/users')
+      class TestController {
+        @CaptureRequestValues({
+          params: ['storeId', 'userId'],
+        })
+        @Get('/:userId')
+        public async getUser(
+          @readCapturedParamsAfterAwait()
+          params: Record<string, string>,
+        ): Promise<Record<string, string>> {
+          return params;
+        }
+
+        @CaptureRequestValues({
+          params: ['storeId', '__proto__'],
+        })
+        @Get('/:__proto__/proto')
+        public async getProto(
+          @readCapturedParamsAfterAwait()
+          params: Record<string, string>,
+        ): Promise<Record<string, string>> {
+          return params;
+        }
+
+        @CaptureRequestValues({
+          params: ['userId'],
+        })
+        @Get('/:userId/partial')
+        public async getPartial(
+          @readCapturedParamsErrorAfterAwait()
+          errorMessage: string | undefined,
+        ): Promise<Record<string, string | undefined>> {
+          return { errorMessage };
+        }
+      }
+
+      const container: Container = new Container();
+
+      container.bind(TestController).toSelf().inSingletonScope();
+
+      server = await buildUwebSocketsServer(container);
+    });
+
+    afterAll(async () => {
+      await server.shutdown();
+    });
+
+    describe('when sending a request', () => {
+      let response: Response;
+
+      beforeAll(async () => {
+        response = await fetch(
+          `http://${server.host}:${server.port.toString()}/stores/store-1/users/user-1`,
+        );
+      });
+
+      it('should return every route param after an await', async () => {
+        await expect(response.json()).resolves.toStrictEqual({
+          storeId: 'store-1',
+          userId: 'user-1',
+        });
+      });
+    });
+
+    describe('when sending a request to a route with a __proto__ param', () => {
+      let response: Response;
+
+      beforeAll(async () => {
+        response = await fetch(
+          `http://${server.host}:${server.port.toString()}/stores/store-1/users/user-1/proto`,
+        );
+      });
+
+      it('should return the __proto__ param after an await', async () => {
+        await expect(response.json()).resolves.toStrictEqual({
+          ['__proto__']: 'user-1',
+          storeId: 'store-1',
+        });
+      });
+    });
+
+    describe('when sending a request to a route that does not capture every route param', () => {
+      let response: Response;
+
+      beforeAll(async () => {
+        response = await fetch(
+          `http://${server.host}:${server.port.toString()}/stores/store-1/users/user-1/partial`,
+        );
+      });
+
+      it('should throw an error with the missing route params', async () => {
+        await expect(response.json()).resolves.toStrictEqual({
+          errorMessage:
+            'Unable to get all route parameters, missing: storeId. If the route uses @CaptureRequestValues(), include every route parameter in its "params" option.',
         });
       });
     });

@@ -5,6 +5,7 @@ import { type CapturedRequestValues } from '../models/CapturedRequestValues.js';
 import { type CaptureRequestValuesOptions } from '../models/CaptureRequestValuesOptions.js';
 import { type RequestTransformer } from '../models/RequestTransformer.js';
 import { buildCapturedRequest } from './buildCapturedRequest.js';
+import { getRawQuery } from './getRawQuery.js';
 import { resolveCaptureRequestValuesOptions } from './resolveCaptureRequestValuesOptions.js';
 
 function captureHeaders(request: HttpRequest): Record<string, string> {
@@ -21,7 +22,9 @@ function captureParams(
   request: HttpRequest,
   paramNameList: string[],
 ): Record<string, string | undefined> {
-  const params: Record<string, string | undefined> = {};
+  const params: Record<string, string | undefined> = Object.create(
+    null,
+  ) as Record<string, string | undefined>;
 
   for (const paramName of paramNameList) {
     params[paramName] = request.getParameter(paramName);
@@ -71,7 +74,7 @@ export function buildCaptureRequestValuesTransformer(
     }
 
     if (captureQuery) {
-      capturedRequestValues.query = request.getQuery();
+      capturedRequestValues.query = getRawQuery(request);
     }
 
     if (captureUrl) {

@@ -10,8 +10,8 @@ const BASE_SCRIPTS: Record<string, string> = {
 
 const DB_ADAPTER_SCRIPTS: Record<DbAdapter, Record<string, string>> = {
   [DbAdapter.prismaPostgresql]: {
-    'db:generate': 'prisma generate',
-    'db:migrate': 'prisma migrate deploy',
+    'db:generate': 'prisma contract emit',
+    'db:migrate': 'prisma contract emit && prisma db migrate',
   },
 };
 
@@ -23,7 +23,7 @@ const API_STYLE_SCRIPTS: Record<ApiStyle, Record<string, string>> = {
 };
 
 const DB_ADAPTER_BUILD_STEPS: Record<DbAdapter, readonly string[]> = {
-  [DbAdapter.prismaPostgresql]: ['prisma generate'],
+  [DbAdapter.prismaPostgresql]: ['prisma contract emit'],
 };
 
 const API_STYLE_BUILD_STEPS: Record<ApiStyle, readonly string[]> = {

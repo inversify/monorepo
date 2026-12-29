@@ -90,6 +90,8 @@ function buildBaseConfig() {
         },
       ],
       '@typescript-eslint/no-require-imports': 'error',
+      // Conflicts with @typescript-eslint/typedef
+      '@typescript-eslint/no-unnecessary-type-annotations': 'off',
       '@typescript-eslint/no-unnecessary-type-arguments': 'off',
       '@typescript-eslint/no-unused-expressions': ['error'],
       '@typescript-eslint/no-useless-constructor': 'error',

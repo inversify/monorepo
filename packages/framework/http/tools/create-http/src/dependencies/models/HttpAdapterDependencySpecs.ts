@@ -22,6 +22,8 @@ export const BASE_DEPENDENCY_NAMES: readonly string[] = [
   'ajv',
   'ajv-formats',
   'inversify',
+  // Peer dependency of @inversifyjs/container. Yarn does not install peers.
+  'reflect-metadata',
   'winston',
   'zod',
 ];
@@ -30,8 +32,14 @@ export const BASE_DEPENDENCY_NAMES: readonly string[] = [
  * Always-allowed install-time scripts. Adapter/DB specs may add more.
  */
 export const BASE_BUILT_DEPENDENCY_NAMES: readonly string[] = [
+  // Prisma 7 engines, a dependency of @inversifyjs/http-insights.
+  '@prisma/engines',
+  // Dependency of swagger-ui-dist, used by @inversifyjs/http-open-api.
+  '@scarf/scarf',
   // Native addon imported by @inversifyjs/http-insights when the dev profiler is enabled.
   'better-sqlite3',
+  // Prisma 7 CLI, a dependency of @inversifyjs/http-insights.
+  'prisma',
 ];
 
 /**

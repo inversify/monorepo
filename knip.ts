@@ -168,6 +168,7 @@ export default {
         "evals/add-resource/providers/*.mjs",
         "src/cli/runCreateHttp.entrypoint.ts",
       ],
+      ignore: ["templates/base/prisma/migrations/**"],
       project: defaultWorkspaceProjectConfig.project,
     },
     "packages/framework/http/tools/e2e-tests": {

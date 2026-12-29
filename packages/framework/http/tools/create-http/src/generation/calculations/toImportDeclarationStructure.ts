@@ -2,6 +2,7 @@ import { type ImportDeclarationStructure, type OptionalKind } from 'ts-morph';
 
 import {
   type SourceImport,
+  type SourceImportAttribute,
   type SourceNamedImport,
 } from '../models/BootstrapSourceModel.js';
 
@@ -9,6 +10,16 @@ export function toImportDeclarationStructure(
   sourceImport: SourceImport,
 ): OptionalKind<ImportDeclarationStructure> {
   return {
+    ...(sourceImport.attributes === undefined
+      ? {}
+      : {
+          attributes: sourceImport.attributes.map(
+            (attribute: SourceImportAttribute) => ({
+              name: attribute.name,
+              value: `'${attribute.value}'`,
+            }),
+          ),
+        }),
     ...(sourceImport.defaultImport === undefined
       ? {}
       : { defaultImport: sourceImport.defaultImport }),

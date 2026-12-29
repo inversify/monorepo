@@ -1,6 +1,7 @@
 // Begin-example
 import { injectPrismaClient, PrismaContainerModule } from '@inversifyjs/prisma';
-import { PrismaPg } from '@prisma/adapter-pg';
+import postgres, { type PostgresClient } from '@prisma/orm-postgres/runtime';
+import { contractFromJson } from '@prisma/orm-postgres/static';
 import {
   Container,
   inject,
@@ -8,10 +9,12 @@ import {
   type ServiceIdentifier,
 } from 'inversify';
 
-import { PrismaClient } from '../../generated/prisma/index.js';
+import { type Contract } from '../../generated/prisma/contract.d.js';
+import contractJson from '../../generated/prisma/contract.json' with { type: 'json' };
 
-export const analyticsDbClientServiceIdentifier: ServiceIdentifier<PrismaClient> =
-  Symbol.for('AnalyticsPrismaClient');
+export const analyticsDbClientServiceIdentifier: ServiceIdentifier<
+  PostgresClient<Contract>
+> = Symbol.for('AnalyticsPrismaClient');
 
 export const analyticsDbUrlServiceIdentifier: ServiceIdentifier<string> =
   Symbol.for('AnalyticsDbUrl');
@@ -21,18 +24,35 @@ export class ReportService {
   constructor(
     // Main database: bound to the default identifier
     @injectPrismaClient
-    private readonly mainDb: PrismaClient,
+    private readonly mainDb: PostgresClient<Contract>,
     // Secondary database: bound to a custom identifier
     @inject(analyticsDbClientServiceIdentifier)
-    private readonly analyticsDb: PrismaClient,
+    private readonly analyticsDb: PostgresClient<Contract>,
   ) {}
 
   public async countUsers(): Promise<[number, number]> {
     return Promise.all([
-      this.mainDb.user.count(),
-      this.analyticsDb.user.count(),
+      this.#countUsers(this.mainDb),
+      this.#countUsers(this.analyticsDb),
     ]);
   }
+
+  async #countUsers(client: PostgresClient<Contract>): Promise<number> {
+    const { total }: { total: number } = await client.orm.public.User.aggregate(
+      (aggregate) => ({
+        total: aggregate.count(),
+      }),
+    );
+
+    return total;
+  }
+}
+
+function buildPrismaClient(options: { url: string }): PostgresClient<Contract> {
+  return postgres({
+    contract: contractFromJson<Contract>(contractJson),
+    url: options.url,
+  });
 }
 
 export async function bootstrap(): Promise<ReportService> {
@@ -44,26 +64,20 @@ export async function bootstrap(): Promise<ReportService> {
 
   container.load(
     new PrismaContainerModule({
-      adapter: {
-        build: (options: { connectionString: string }) => new PrismaPg(options),
-      },
+      client: { build: buildPrismaClient },
       options: {
         value: {
-          connectionString: process.env['DATABASE_URL'] as string,
+          url: process.env['DATABASE_URL'] as string,
         },
       },
-      PrismaClient,
     }),
     new PrismaContainerModule({
-      adapter: {
-        build: (options: { connectionString: string }) => new PrismaPg(options),
-      },
+      client: { build: buildPrismaClient },
       options: {
         clientServiceIdentifier: analyticsDbClientServiceIdentifier,
-        factory: (connectionString: string) => ({ connectionString }),
+        factory: (url: string) => ({ url }),
         params: [analyticsDbUrlServiceIdentifier],
       },
-      PrismaClient,
     }),
   );
 

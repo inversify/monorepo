@@ -9,50 +9,99 @@ import TabItem from '@theme/TabItem';
 
 # Getting started
 
-`@inversifyjs/prisma` binds a Prisma 7 client into the InversifyJS container using a driver adapter, so your services can inject `PrismaClient` and talk to the database.
+`@inversifyjs/prisma` binds a [Prisma 8](https://www.prisma.io/docs/orm) client into the InversifyJS container, so your services can inject it and talk to the database.
+
+:::note[Prisma versions]
+
+`@inversifyjs/prisma` 2 supports Prisma 8. Use `@inversifyjs/prisma@1` with Prisma 7. See [Migrating from v1](../api/prisma-container-module.mdx#migrating-from-v1) to upgrade.
+
+:::
 
 :::note[PostgreSQL is just an example]
 
-These guides use PostgreSQL with `@prisma/adapter-pg`, but `@inversifyjs/prisma` works with any Prisma 7 driver adapter. Swap the adapter, datasource provider, and connection options for your database of choice.
+These guides use PostgreSQL with `@prisma/orm-postgres`, but `@inversifyjs/prisma` binds whatever client you build. Swap the Prisma package and the client options for your database of choice.
 
 :::
 
 ## Install dependencies
 
-Install `@inversifyjs/prisma`, `inversify`, Prisma, and the PostgreSQL driver adapter:
+Install `inversify`, `@inversifyjs/prisma`, and Prisma with its PostgreSQL packages:
 
 <Tabs>
   <TabItem value="npm" label="npm">
 
 ```bash
-  npm install inversify @inversifyjs/prisma @prisma/client @prisma/adapter-pg pg
-  npm install -D prisma
+  npm install inversify @inversifyjs/prisma @prisma/orm-postgres @prisma/orm-framework @prisma/orm-family-sql @prisma/orm-target-postgres @prisma/orm-toolchain pg temporal-polyfill
+  npm install -D prisma @types/pg
 ```
 
   </TabItem>
   <TabItem value="yarn" label="yarn">
 
 ```bash
-  yarn add inversify @inversifyjs/prisma @prisma/client @prisma/adapter-pg pg
-  yarn add -D prisma
+  yarn add inversify @inversifyjs/prisma @prisma/orm-postgres @prisma/orm-framework @prisma/orm-family-sql @prisma/orm-target-postgres @prisma/orm-toolchain pg temporal-polyfill
+  yarn add -D prisma @types/pg
 ```
 
   </TabItem>
   <TabItem value="pnpm" label="pnpm">
 
 ```bash
-  pnpm add inversify @inversifyjs/prisma @prisma/client @prisma/adapter-pg pg
-  pnpm add -D prisma
+  pnpm add inversify @inversifyjs/prisma @prisma/orm-postgres @prisma/orm-framework @prisma/orm-family-sql @prisma/orm-target-postgres @prisma/orm-toolchain pg temporal-polyfill
+  pnpm add -D prisma @types/pg
 ```
 
   </TabItem>
 </Tabs>
 
-Generate your Prisma client after configuring a PostgreSQL `schema.prisma` (and preferably a custom `output` outside `node_modules`).
+Your code only imports `@prisma/orm-postgres`. The other `@prisma/orm-*` packages are peer dependencies of it, and all of them must have the same version.
 
-## Bind PrismaClient in the container
+## Create the Prisma contract
 
-Load a `PrismaContainerModule` with `@prisma/adapter-pg`, then inject `PrismaClient` into services:
+Prisma 8 describes your models in a contract:
+
+```prisma title="prisma/contract.prisma"
+// use prisma-8
+capabilities {
+  +postgres18
+  +postgresDriver
+}
+
+model User {
+  id    Int     @id @default(autoincrement())
+  email String  @unique
+  name  String?
+}
+```
+
+Point the Prisma CLI to it:
+
+```typescript title="prisma.config.ts"
+import { defineConfig } from '@prisma/orm-postgres/config';
+import { definePrismaConfig } from 'prisma/config';
+
+export default definePrismaConfig({
+  orm: defineConfig({
+    contract: './prisma/contract.prisma',
+    db: {
+      connection: process.env['DATABASE_URL'],
+    },
+    output: './src/generated/prisma',
+  }),
+});
+```
+
+Then run `prisma contract emit`. It writes `contract.json`, which the client reads at runtime, and `contract.d.ts`, which holds its types. Run it again after every contract change.
+
+:::info[TypeScript settings]
+
+Importing `contract.json` from an ES module requires `resolveJsonModule`, and a `module` option that supports import attributes, such as `ESNext` or `NodeNext`.
+
+:::
+
+## Bind the Prisma client in the container
+
+Load a `PrismaContainerModule` that builds the client, then inject it into services:
 
 <CodeBlock language="typescript">{gettingStartedSource}</CodeBlock>
 

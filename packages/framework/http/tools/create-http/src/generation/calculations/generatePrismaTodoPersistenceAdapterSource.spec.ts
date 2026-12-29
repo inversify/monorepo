@@ -13,7 +13,7 @@ describe(generatePrismaTodoPersistenceAdapterSource, () => {
 
     it('should generate a Prisma adapter that implements TodoPersistencePort', () => {
       expect(result).toContain(
-        "import {\n  Prisma,\n  type PrismaClient,\n  type Todo as PrismaTodo,\n} from '../../../../generated/prisma/client.js';",
+        "import { type Contract } from '../../../../generated/prisma/contract.d.js';",
       );
       expect(result).toContain(
         "import { TodoFromPrismaTodoBuilder } from '../builders/TodoFromPrismaTodoBuilder.js';",
@@ -25,22 +25,24 @@ describe(generatePrismaTodoPersistenceAdapterSource, () => {
         "import { injectPrismaClient } from '@inversifyjs/prisma';",
       );
       expect(result).toContain(
-        '@injectPrismaClient prismaClient: PrismaClient',
+        '@injectPrismaClient prismaClient: PostgresClient<Contract>',
       );
       expect(result).toContain('@inject(TodoFromPrismaTodoBuilder)');
-      expect(result).toContain('this.#prismaClient.todo.create');
-      expect(result).toContain('this.#prismaClient.todo.findFirst');
-      expect(result).toContain('this.#prismaClient.todo.findMany');
-      expect(result).toContain('this.#prismaClient.todo.count');
-      expect(result).toContain('this.#prismaClient.todo.update');
-      expect(result).toContain('const createData: Prisma.TodoCreateInput');
-      expect(result).toContain('const deleteData: Prisma.TodoUpdateInput');
-      expect(result).toContain('const updateData: Prisma.TodoUpdateInput');
-      expect(result).toContain('const where: Prisma.TodoWhereInput');
+      expect(result).toContain('this.#prismaClient.orm.public.Todo.create(');
+      expect(result).toContain('.first()');
+      expect(result).toContain('.all()');
+      expect(result).toContain('aggregate.count()');
+      expect(result).toContain('.updateFirst(updateInput)');
+      expect(result).toContain(
+        "const createInput: CreateInput<Contract, 'Todo'>",
+      );
+      expect(result).toContain(
+        "const updateInput: ScalarUpdateInput<Contract, 'Todo'>",
+      );
+      expect(result).toContain('return optionalFilters({');
       expect(result).toContain('deleted_at: new Date()');
-      expect(result).toContain('where.deleted_at = query.deletedAt');
+      expect(result).toContain('deleted_at: query.deletedAt');
       expect(result).not.toContain('deleted_at: null');
-      expect(result).toContain("error.code === 'P2025'");
       expect(result).toContain('public async delete(query: FindTodoQuery)');
       expect(result).toContain('public async findOne(query: FindTodoQuery)');
       expect(result).not.toContain('findById');

@@ -150,6 +150,39 @@
       "matchPackageNames": ["/^inversify\\d+$/"]
     },
     {
+      "description": "Do not narrow the oxfmt range @inversifyjs/foundation-oxfmt-config supports",
+      "enabled": false,
+      "matchDepTypes": ["peerDependencies"],
+      "matchFileNames": [
+        "packages/foundation/tools/oxfmt-config/package.json"
+      ],
+      "matchPackageNames": ["oxfmt"]
+    },
+    {
+      "description": "Keep the oxfmt version of @inversifyjs/create-http scaffolds in the range @inversifyjs/foundation-oxfmt-config@0.2.1 supports. Remove it once scaffolds rely on a later version of that config",
+      "allowedVersions": "<0.81.0",
+      "matchFileNames": [
+        "packages/framework/http/tools/create-http/templates/base/package.json"
+      ],
+      "matchPackageNames": ["oxfmt"]
+    },
+    {
+      "description": "Keep @inversifyjs/http-insights on Prisma 7 until Prisma 8 supports SQLite as a stable target",
+      "allowedVersions": "<8.0.0",
+      "matchFileNames": [
+        "packages/framework/http/tools/http-insights/package.json"
+      ],
+      "matchPackageNames": ["prisma", "@prisma/**"]
+    },
+    {
+      "description": "Keep @inversifyjs/http-insights on @inversifyjs/prisma 1.x, the one that supports Prisma 7",
+      "allowedVersions": "<2.0.0",
+      "matchFileNames": [
+        "packages/framework/http/tools/http-insights/package.json"
+      ],
+      "matchPackageNames": ["@inversifyjs/prisma"]
+    },
+    {
       "description": "Regenerate OpenSpec instruction files after @fission-ai/openspec is bumped",
       "groupName": "openspec",
       "matchPackageNames": ["@fission-ai/openspec"],
