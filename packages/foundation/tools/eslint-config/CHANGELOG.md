@@ -1,5 +1,11 @@
 # @inversifyjs/foundation-eslint-config
 
+## 0.3.3
+
+### Patch Changes
+
+- Updated config to disable `@typescript-eslint/no-unnecessary-type-annotations`, enabled by `typescript-eslint@8.78.0`, since it conflicts with `@typescript-eslint/typedef`.
+
 ## 0.3.2
 
 ### Patch Changes
