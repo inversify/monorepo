@@ -19,7 +19,7 @@
     "@types/node": "26.6.12",
     "@vitest/coverage-v8": "5.1.2",
     "fastify": "5.12.10",
-    "glob": "15.0.12",
+    "glob": "15.0.15",
     "inversify": "8.3.1",
     "mercurius": "16.14.3",
     "oxfmt": "0.84.0",
