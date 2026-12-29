@@ -63,7 +63,7 @@
     "@inversifyjs/foundation-oxfmt-config": "workspace:*",
     "@inversifyjs/foundation-oxlint-config": "workspace:*",
     "@inversifyjs/foundation-typescript-config": "workspace:*",
-    "@tanstack/react-query": "5.108.9",
+    "@tanstack/react-query": "5.108.10",
     "@testing-library/react": "16.3.3",
     "@types/node": "26.6.12",
     "@types/react": "19.3.4",

@@ -14,7 +14,7 @@
     "@inversifyjs/foundation-oxlint-config": "workspace:*",
     "@types/node": "26.6.12",
     "@vitest/coverage-v8": "5.1.2",
-    "glob": "15.0.12",
+    "glob": "15.0.15",
     "oxfmt": "0.84.0",
     "oxlint": "1.99.0",
     "oxlint-tsgolint": "7.1.2000",
