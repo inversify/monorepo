@@ -23,7 +23,7 @@
     "oxlint-tsgolint": "7.1.2000",
     "rimraf": "6.1.6",
     "ts-proto": "2.25.7",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   },
   "homepage": "https://inversify.io",
   "devEngines": {
