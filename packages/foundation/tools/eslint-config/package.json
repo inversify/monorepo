@@ -6,15 +6,15 @@
   "description": "Common ESLint config for inversify monorepo packages",
   "dependencies": {
     "@eslint/config-helpers": "~0.7.0",
-    "@vitest/eslint-plugin": "^1.6.29",
+    "@vitest/eslint-plugin": "^1.6.30",
     "eslint-config-prettier": "^10.2.0",
     "eslint-plugin-prettier": "^5.5.7",
     "eslint-plugin-simple-import-sort": "^14.0.0",
-    "typescript-eslint": "^8.77.0"
+    "typescript-eslint": "^8.79.0"
   },
   "devDependencies": {
     "@inversifyjs/foundation-oxfmt-config": "workspace:*",
-    "oxfmt": "0.84.0",
+    "oxfmt": "0.85.0",
     "prettier": "3.10.3"
   },
   "peerDependencies": {
