@@ -5,7 +5,7 @@
   },
   "description": "Common oxfmt config for inversify monorepo packages",
   "devDependencies": {
-    "oxfmt": "0.84.0"
+    "oxfmt": "0.85.0"
   },
   "peerDependencies": {
     "oxfmt": ">=0.80.0 <1.0.0"
